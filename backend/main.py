@@ -505,6 +505,8 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
         "IMPORTANT: 'attendance__' is ALREADY a 0–100 percentage (e.g. 86 means 86%) — NEVER multiply or divide 'attendance__' by 100.0 or total_classes_held (use WHERE attendance__ < 75 and AVG(attendance__) directly; only use '* 100.0 / total_classes_held' with 'classes_attended'); "
         "CRITICAL for SQLite integer division on marks: SQLite does integer division on integers (12 / 15 = 0); ALWAYS multiply by 100.0 FIRST and use .0 on divisors when dividing *_max_N_ sums by the SUM of their max values (e.g. (q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0), NEVER / 15 * 100 or / 100; "
         "if the question is a follow-up: if it asks to 'check in every course', 'all courses', or a different course, expand to UNION ALL or switch to that course; otherwise reuse the SAME table and WHERE filter from the previous turn's [SQL: ...] and add the requested columns; never write a JOIN without an ON clause; "
+        "CRITICAL: There is NO 'placement_packages' table in the database — placement salary/package data exists ONLY in documents (RAG); if asked about packages or salaries, only write SQL for the student-count part and leave placement figures to the document context; "
+        "CRITICAL: To get credits per course, query the 'credits' column from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai) — do NOT try to get credits from students_all_200 as it has no 'course_code' or 'credits' column; "
         "no markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
         f"Question: {req.prompt}\n"

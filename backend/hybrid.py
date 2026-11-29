@@ -102,6 +102,8 @@ _DOC_SIGNALS = (
     "minimum", "cutoff", "hostel", "available", "semester", "credit", "credits",
     "library", "borrow", "hours", "calendar", "timetable", "schedule", "scheduled",
     "exam", "see", "see theory", "see practical", "pass", "fail criteria",
+    "placement", "placements", "package", "packages", "salary", "salaries",
+    "lpa", "offer", "offers", "recruited", "recruiter", "recruiters", "hired",
 )
 
 
@@ -221,6 +223,8 @@ def run_sql(
         "- If the question is a follow-up: if it asks to 'check in every course', 'all courses', or a different course, expand to UNION ALL or switch to that course; otherwise reuse the SAME table and WHERE filter from the previous turn's [SQL: ...] and add the requested columns.\n"
         "- When asked 'in more than one course', 'more than N times', or 'at least N', aggregate/filter in SQL using GROUP BY student_name, usn HAVING COUNT(*) > 1 (or COUNT(DISTINCT course_name) > 1) so SQL returns ONLY the qualifying students and their counts/courses.\n"
         "- Never write a JOIN without a valid ON condition.\n"
+        "- CRITICAL: There is NO 'placement_packages' table in the database. Placement salary/package data exists ONLY in documents (RAG), never in SQL. If asked about placement packages or salary statistics, do NOT write SQL for them — just answer the SQL part (e.g. student count with CGPA threshold) and leave placement figures to the document context.\n"
+        "- CRITICAL: To get credits per course, query the 'credits' column directly from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai). Do NOT try to get credits from students_all_200 — it has no 'course_code' or 'credits' column.\n"
         "- No markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
         f"Question: {question}\n"
