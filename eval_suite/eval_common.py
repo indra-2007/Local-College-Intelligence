@@ -1,0 +1,321 @@
+"""
+eval_suite/eval_common.py
+Shared utilities for the C-GPT empirical evaluation suite:
+  - Artifact paths & directory creation
+  - Thread-safe JSONL trace logger (eval_artifacts/traces.jsonl)
+  - Mean ± SD statistics and CSV/Markdown table writers
+  - Hardware, Git, Ollama environment capture & SHA-256 manifest builder
+  - Local RAGAS-aligned scoring helpers (no external API calls)
+"""
+
+from __future__ import annotations
+
+import csv
+import glob
+import hashlib
+import json
+import math
+import os
+import platform
+import re
+import subprocess
+import sys
+import threading
+from datetime import datetime, timezone
+from typing import Any
+
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+ARTIFACTS_DIR = os.path.join(ROOT_DIR, "eval_artifacts")
+MANIFEST_PATH = os.path.join(ARTIFACTS_DIR, "manifest.json")
+TRACES_PATH = os.path.join(ARTIFACTS_DIR, "traces.jsonl")
+
+
+def ensure_artifacts_dir() -> str:
+    os.makedirs(ARTIFACTS_DIR, exist_ok=True)
+    return ARTIFACTS_DIR
+
+
+class TraceLogger:
+    """Thread-safe append-only JSONL trace logger for full auditability."""
+
+    def __init__(self, path: str = TRACES_PATH, reset: bool = False):
+        ensure_artifacts_dir()
+        self.path = path
+        self._lock = threading.Lock()
+        if reset and os.path.exists(self.path):
+            os.remove(self.path)
+
+    def log(self, record: dict[str, Any]) -> None:
+        payload = {
+            "ts_utc": datetime.now(timezone.utc).isoformat(),
+            **record,
+        }
+        line = json.dumps(payload, ensure_ascii=False, default=str)
+        with self._lock:
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+
+
+def mean_sd(values: list[float]) -> tuple[float, float]:
+    if not values:
+        return 0.0, 0.0
+    n = len(values)
+    mu = sum(values) / n
+    if n < 2:
+        return mu, 0.0
+    var = sum((x - mu) ** 2 for x in values) / (n - 1)
+    return mu, math.sqrt(var)
+
+
+def fmt_mean_sd(values: list[float], decimals: int = 2, pct: bool = False) -> str:
+    mu, sd = mean_sd(values)
+    suffix = "%" if pct else ""
+    return f"{mu:.{decimals}f}{suffix} ± {sd:.{decimals}f}{suffix}"
+
+
+def write_csv_and_md(
+    stem: str,
+    headers: list[str],
+    rows: list[list[Any]],
+    title: str | None = None,
+) -> tuple[str, str]:
+    ensure_artifacts_dir()
+    csv_path = os.path.join(ARTIFACTS_DIR, f"{stem}.csv")
+    md_path = os.path.join(ARTIFACTS_DIR, f"{stem}.md")
+
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(headers)
+        w.writerows(rows)
+
+    md_lines: list[str] = []
+    if title:
+        md_lines.append(f"### {title}")
+        md_lines.append("")
+    md_lines.append("| " + " | ".join(str(h) for h in headers) + " |")
+    md_lines.append("| " + " | ".join("---" for _ in headers) + " |")
+    for r in rows:
+        cells = [str(c).replace("|", "\\|").replace("\n", " ") for c in r]
+        md_lines.append("| " + " | ".join(cells) + " |")
+
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(md_lines) + "\n")
+
+    return csv_path, md_path
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _run_cmd(cmd: list[str]) -> str:
+    try:
+        return subprocess.check_output(cmd, cwd=ROOT_DIR, text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return ""
+
+
+def get_hardware_and_env() -> tuple[dict[str, Any], dict[str, Any]]:
+    gpu_info: dict[str, Any] = {"name": "N/A", "vram_total_mb": "N/A", "driver": "N/A"}
+    smi = _run_cmd([
+        "nvidia-smi",
+        "--query-gpu=name,memory.total,driver_version",
+        "--format=csv,noheader,nounits",
+    ])
+    if smi:
+        parts = [p.strip() for p in smi.splitlines()[0].split(",")]
+        if len(parts) >= 3:
+            gpu_info = {"name": parts[0], "vram_total_mb": parts[1], "driver": parts[2]}
+
+    ram_total_gb: Any = "N/A"
+    try:
+        import psutil
+        ram_total_gb = round(psutil.virtual_memory().total / (1024 ** 3), 2)
+    except Exception:
+        pass
+
+    hardware = {
+        "os": f"{platform.system()} {platform.release()}",
+        "machine": platform.machine(),
+        "python": platform.python_version(),
+        "cpu_count": os.cpu_count(),
+        "ram_total_gb": ram_total_gb,
+        "gpu": gpu_info,
+    }
+
+    ollama_models: list[str] = []
+    try:
+        import backend.llm_service as llm_service
+        ollama_models = [m.get("name", "") for m in llm_service.get_installed_models() if m.get("name")]
+    except Exception:
+        pass
+
+    environment = {
+        "ollama_models": ollama_models,
+        "active_model": _get_active_model_safe(),
+    }
+    return hardware, environment
+
+
+def _get_active_model_safe() -> str:
+    try:
+        import backend.llm_service as llm_service
+        return llm_service.get_active_model()
+    except Exception:
+        return "unknown"
+
+
+def build_manifest(status: dict[str, Any]) -> str:
+    ensure_artifacts_dir()
+    hardware, environment = get_hardware_and_env()
+    git_commit = _run_cmd(["git", "rev-parse", "HEAD"]) or "unknown"
+    git_branch = _run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"]) or "unknown"
+
+    input_hashes: dict[str, str] = {}
+    for pattern in (
+        os.path.join(ROOT_DIR, "structured_data", "*.csv"),
+        os.path.join(ROOT_DIR, "unstructured_data", "synthetic", "*.md"),
+    ):
+        for p in sorted(glob.glob(pattern)):
+            rel = os.path.relpath(p, ROOT_DIR).replace("\\", "/")
+            input_hashes[rel] = sha256_file(p)
+
+    output_hashes: dict[str, str] = {}
+    for p in sorted(glob.glob(os.path.join(ARTIFACTS_DIR, "*"))):
+        if os.path.isfile(p) and os.path.basename(p) != "manifest.json":
+            rel = os.path.relpath(p, ROOT_DIR).replace("\\", "/")
+            output_hashes[rel] = sha256_file(p)
+
+    manifest = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "git_commit": git_commit,
+        "git_branch": git_branch,
+        "hardware": hardware,
+        "environment": environment,
+        "stage_status": status,
+        "input_checksums_sha256": input_hashes,
+        "output_checksums_sha256": output_hashes,
+    }
+    with open(MANIFEST_PATH, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2, ensure_ascii=False)
+    return MANIFEST_PATH
+
+
+def normalize_text(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").strip().lower())
+
+
+def cosine_similarity(vec_a, vec_b) -> float:
+    import numpy as np
+    a = np.asarray(vec_a, dtype=float)
+    b = np.asarray(vec_b, dtype=float)
+    denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+    if denom == 0.0:
+        return 0.0
+    return float(np.dot(a, b) / denom)
+
+
+def judge_ragas_metrics(
+    question: str,
+    answer: str,
+    ground_truth: str,
+    expected_facts: list[str],
+    expected_sources: list[str],
+    retrieved_sources: list[str],
+    context_text: str,
+    embedder=None,
+) -> dict[str, float]:
+    """
+    Compute reproducible, 100% local RAGAS-aligned metrics:
+      - context_precision: fraction of retrieved sources matching expected_sources (or 1.0 if none expected)
+      - context_recall: fraction of expected_facts / expected_sources covered in retrieved context
+      - faithfulness: fraction of answer claims supported by context (checked via local LLM judge + lexical grounding)
+      - answer_relevancy: semantic similarity (embedder cosine) + fact coverage
+      - exact_match: 1.0 if all expected_facts appear in answer (case-insensitive), else fraction matched
+    """
+    ans_low = normalize_text(answer)
+    ctx_low = normalize_text(context_text)
+
+    if expected_sources:
+        if retrieved_sources:
+            hits = sum(1 for s in retrieved_sources if s in expected_sources)
+            context_precision = hits / len(retrieved_sources)
+        else:
+            context_precision = 0.0
+        src_hits = sum(1 for s in expected_sources if s in retrieved_sources)
+        src_recall = src_hits / len(expected_sources)
+    else:
+        context_precision = 1.0 if not retrieved_sources else 0.5
+        src_recall = 1.0
+
+    if expected_facts:
+        ctx_fact_hits = sum(1 for f in expected_facts if normalize_text(f) in ctx_low)
+        fact_recall = ctx_fact_hits / len(expected_facts)
+        context_recall = (0.5 * src_recall + 0.5 * fact_recall) if expected_sources else fact_recall
+    else:
+        context_recall = src_recall
+
+    # Exact-match / key-fact accuracy on final answer
+    if expected_facts:
+        ans_fact_hits = sum(1 for f in expected_facts if normalize_text(f) in ans_low)
+        exact_match = 1.0 if ans_fact_hits == len(expected_facts) else 0.0
+        fact_f1 = ans_fact_hits / len(expected_facts)
+    else:
+        exact_match = 1.0 if ans_low and "could not find" not in ans_low else 0.0
+        fact_f1 = exact_match
+
+    # Faithfulness: local Ollama NLI check when context exists, backed by lexical grounding
+    faithfulness = 0.0
+    if answer.strip() and context_text.strip():
+        try:
+            import backend.llm_service as llm_service
+            judge_prompt = (
+                "/no_think Rate how faithful the Answer is to the Context on a 0.0 to 1.0 scale "
+                "(1.0 = every factual claim/number in Answer is directly supported by Context; "
+                "0.0 = fabricated or contradicts Context). Output ONLY a single float like 0.90.\n\n"
+                f"Context:\n{context_text[:2200]}\n\n"
+                f"Answer:\n{answer[:900]}\n\n"
+                "Score:"
+            )
+            res = llm_service.generate(
+                prompt=judge_prompt,
+                temperature=0.0,
+                num_predict=10,
+                num_ctx=3072,
+            )
+            raw = (res.get("response") or "").strip()
+            m = re.search(r"(1\.0+|0?\.\d+|1|0)", raw)
+            if m:
+                faithfulness = max(0.0, min(1.0, float(m.group(1))))
+            else:
+                faithfulness = fact_f1
+        except Exception:
+            faithfulness = fact_f1
+    elif not answer.strip():
+        faithfulness = 0.0
+
+    # Answer relevancy: cosine similarity between question/ground_truth and answer
+    answer_relevancy = fact_f1
+    if embedder is not None and answer.strip():
+        try:
+            vecs = embedder.encode([question, ground_truth or question, answer], normalize_embeddings=True)
+            sim_q = max(0.0, cosine_similarity(vecs[0], vecs[2]))
+            sim_gt = max(0.0, cosine_similarity(vecs[1], vecs[2]))
+            answer_relevancy = min(1.0, 0.45 * sim_q + 0.35 * sim_gt + 0.20 * fact_f1)
+        except Exception:
+            answer_relevancy = fact_f1
+
+    return {
+        "context_precision": round(context_precision, 4),
+        "context_recall": round(context_recall, 4),
+        "faithfulness": round(faithfulness, 4),
+        "answer_relevancy": round(answer_relevancy, 4),
+        "exact_match": round(exact_match, 4),
+    }

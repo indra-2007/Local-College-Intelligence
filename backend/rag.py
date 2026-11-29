@@ -217,13 +217,13 @@ def answer_question(
         scored.append((adj_score, doc, m, d))
     scored.sort(key=lambda x: x[0])
 
-    # Keep at most 2 chunks per source first for diversity, then fill up to k if needed
+    # Keep at most 3 chunks per source first for diversity, then fill up to k if needed
     picked = []
     overflow = []
     per_source: dict[str, int] = {}
     for item in scored:
         src = item[2]["source"]
-        if per_source.get(src, 0) < 2:
+        if per_source.get(src, 0) < 3:
             per_source[src] = per_source.get(src, 0) + 1
             picked.append(item)
             if len(picked) >= k:
