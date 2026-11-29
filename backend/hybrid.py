@@ -45,28 +45,12 @@ def _get_db():
 
 
 def _get_schema() -> tuple[list[str], str]:
-    """Return (table_names, schema_text) with one block per table."""
+    """Return (table_names, schema_text) with sample rows and distinct categorical values."""
     conn = _get_db()
-    cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
-    tables = [row[0] for row in cur.fetchall()]
-    blocks = []
-    for t in tables:
-        cur2 = conn.execute(f"PRAGMA table_info({t});")
-        cols = cur2.fetchall()
-        col_defs = ", ".join(f"{c[1]} {c[2]}" for c in cols)
-        lines = [f"[{t}] Columns: {col_defs}"]
-        try:
-            cur3 = conn.execute(f'SELECT * FROM "{t}" LIMIT 1;')
-            row = cur3.fetchone()
-            if row:
-                col_names = [c[1] for c in cols]
-                sample = ", ".join(f"{col_names[j]}={repr(v)}" for j, v in enumerate(row))
-                lines.append(f"    e.g. {sample}")
-        except Exception:
-            pass
-        blocks.append("\n".join(lines))
-    conn.close()
-    return tables, "\n\n".join(blocks)
+    try:
+        return llm_service.build_schema_context(conn)
+    finally:
+        conn.close()
 
 
 def _is_safe_sql(sql: str) -> bool:
@@ -225,6 +209,10 @@ def run_sql(
         "- Never write a JOIN without a valid ON condition.\n"
         "- CRITICAL: There is NO 'placement_packages' table in the database. Placement salary/package data exists ONLY in documents (RAG), never in SQL. If asked about placement packages or salary statistics, do NOT write SQL for them — just answer the SQL part (e.g. student count with CGPA threshold) and leave placement figures to the document context.\n"
         "- CRITICAL: To get credits per course, query the 'credits' column directly from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai). Do NOT try to get credits from students_all_200 — it has no 'course_code' or 'credits' column.\n"
+        "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
+        "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
+        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (has 1RV26... USNs, separate from students_all_200 1RV25... USNs — never JOIN them on usn).\n"
+        "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program (e.g. AIML, CSE, CY, CD), JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
         "- No markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
         f"Question: {question}\n"
@@ -237,7 +225,7 @@ def run_sql(
             model=model,
             temperature=0.0,
             num_predict=450,
-            num_ctx=3072,
+            num_ctx=4096,
         )
     except RuntimeError as e:
         return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e)}
