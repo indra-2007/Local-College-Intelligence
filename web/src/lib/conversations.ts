@@ -6,10 +6,10 @@ import {
 } from "./storage";
 
 export const modeLabels = {
-  chat: "Chat",
-  data: "Ask SQL",
-  docs: "Ask Docs",
-  ask: "Ask",
+  chat: "AI Chat",
+  data: "Ask Data",
+  docs: "Ask Documents",
+  ask: "Ask Anything",
 } as const;
 export type Mode = keyof typeof modeLabels;
 export const routeLabels = {

@@ -53,7 +53,7 @@ export async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: "no-store", ...init });
   if (!res.ok) {
     if (url === "/api/ask" && res.status === 404) {
-      throw new Error("Automatic routing is unavailable on this service. Try Ask SQL or Ask Docs.");
+      throw new Error("Automatic routing is unavailable on this service. Try Ask Data or Ask Documents.");
     }
     throw new Error(await responseError(res, "The campus service could not complete this request."));
   }

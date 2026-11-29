@@ -165,19 +165,19 @@ export default function DocumentArchive({ role = "student" }: { role?: string })
               </> : <button className={shared.primary} type="button" disabled={!canModify || !!operation} onClick={() => picker.current?.click()}>Choose a file</button>}
             </div>
             {file && <small className={styles.fileNote}>
-              {ext === ".txt" ? "Plain text will be sent to the document collection. Ask Docs can search indexed sources."
-                : ext === ".md" ? "Ask Docs uses the access roles declared in the Markdown file."
+              {ext === ".txt" ? "Plain text will be sent to the document collection. Ask Documents can search indexed sources."
+                : ext === ".md" ? "Ask Documents uses the access roles declared in the Markdown file."
                 : ext === ".sql" ? "Uploading runs this SQL script on the campus SQLite database."
-                : replacing ? `This upload replaces the existing table “${tableName}”.` : "This file will become a table for Ask SQL."}
+                : replacing ? `This upload replaces the existing table “${tableName}”.` : "This file will become a table for Ask Data."}
             </small>}
           </div>
         </div>
         <aside className={styles.guide} aria-label="Supported file formats">
           <h2 aria-label="File guide"><TitleLetters text="File guide" /></h2>
           <details><summary><Icon name="book" /><span>Documents<small>MD · TXT</small></span><Icon name="chevron" size={15} /></summary>
-            <p>Upload Markdown or plain text to the document collection. Ask Docs searches the indexed sources.</p></details>
+            <p>Upload Markdown or plain text to the document collection. Ask Documents searches the indexed sources.</p></details>
           <details><summary><Icon name="table" /><span>Campus data<small>CSV · XLSX · XLS · JSON · SQL</small></span><Icon name="chevron" size={15} /></summary>
-            <p>Import rows for Ask SQL, or upload a SQL script to run it on the campus database.</p></details>
+            <p>Import rows for Ask Data, or upload a SQL script to run it on the campus database.</p></details>
         </aside>
       </div>
       {problem && <div className={shared.notice} role="alert"><div className={styles.problem}>
@@ -194,7 +194,7 @@ export default function DocumentArchive({ role = "student" }: { role?: string })
         {!!receipt.data.columns?.length && !receipt.data.preview?.length &&
           <p>Columns · {receipt.data.columns.join(", ")}</p>}
         {!!receipt.data.preview?.length && receipt.data.columns && <DataTable columns={receipt.data.columns} rows={receipt.data.preview} label="Uploaded table preview" />}
-        <Link href={savedDoc ? "/ai-assistant?mode=docs" : "/ai-assistant?mode=sql"}>Open {savedDoc ? "Ask Docs" : "Ask SQL"}</Link>
+        <Link href={savedDoc ? "/ai-assistant?mode=docs" : "/ai-assistant?mode=sql"}>Open {savedDoc ? "Ask Documents" : "Ask Data"}</Link>
       </div>}
 
       <section className={styles.catalog} aria-labelledby="catalog-heading">

@@ -170,7 +170,7 @@ export default function ChatDesk({
 
     <div className={styles.writeArea}>
       {conversation.saveError && <p role="status" className={shared.hint}>This conversation could not be saved in this browser.</p>}
-      {mode === "data" && tableCount === 0 && <p className={styles.context}>No tables available. <Link href="/upload">Upload a dataset</Link> to use Ask SQL.</p>}
+      {mode === "data" && tableCount === 0 && <p className={styles.context}>No tables available. <Link href="/upload">Upload a dataset</Link> to use Ask Data.</p>}
       {mode === "data" && tableCount !== null && tableCount > 0 &&
         <p className={styles.context}>{tableCount.toLocaleString()} {tableCount === 1 ? "table" : "tables"} available</p>}
       {(mode === "docs" || mode === "ask") && <label className={styles.audience}>
