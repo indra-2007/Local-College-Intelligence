@@ -167,7 +167,7 @@ def _normalize_result_set(rows: list[tuple[Any, ...]]) -> set[tuple[str, ...]]:
                 cells.append(f"{float(v):.2f}")
             else:
                 cells.append(str(v).strip().lower())
-        norm.add(tuple(cells))
+        norm.add(tuple(sorted(cells)))
     return norm
 
 

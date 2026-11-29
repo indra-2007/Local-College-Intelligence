@@ -221,6 +221,7 @@ def run_sql(
         "- When asked 'in more than one course', 'more than N times', or 'at least N', aggregate/filter in SQL using GROUP BY student_name, usn HAVING COUNT(*) > 1 (or COUNT(DISTINCT course_name) > 1) so SQL returns ONLY the qualifying students and their counts/courses.\n"
         "- Never write a JOIN without a valid ON condition.\n"
         "- CRITICAL: There is NO 'placement_packages' table in the database. Placement salary/package data exists ONLY in documents (RAG), never in SQL. If asked about student count/CGPA AND placement packages/salaries/averages, ONLY query students_all_200 for the student count/CGPA — NEVER join cie_marks_200_students or compute AVG/MAX of marks/CGPA as a substitute for placement packages.\n"
+        "- CRITICAL: NEVER query markdown filenames (such as handbook_academic_assessment, attendance_grading, placement_2025_26, scheme_ci_sem3_sem4) as SQL tables — they are documents, NOT SQL tables! Use ONLY exact table names listed in Tables: above.\n"
         "- CRITICAL: NEVER join students_all_200 with cie_marks_200_students on usn (they are separate cohorts: 1RV25... vs 1RV26...).\n"
         "- CRITICAL: To get credits per course, query the 'credits' column directly from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai). Do NOT try to get credits from students_all_200 — it has no 'course_code' or 'credits' column.\n"
         "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
@@ -341,17 +342,31 @@ def run_rag(question: str, role: str, k: int = 6) -> dict:
 
     scored.sort(key=lambda x: x[0])
 
-    # Keep at most 3 chunks per source file so multi-page syllabi + diverse docs both surface
+    # Keep at most 3 chunks per source file and prefer distinct (source, section) pairs first
     picked = []
+    overflow = []
     per_source: dict[str, int] = {}
+    seen_sections: set[tuple[str, str]] = set()
     for _, doc, m, d in scored:
         src = m["source"]
+        sec_key = (src, m.get("section", ""))
         if per_source.get(src, 0) >= 3:
             continue
+        if sec_key in seen_sections:
+            overflow.append((doc, m, d))
+            continue
+        seen_sections.add(sec_key)
         per_source[src] = per_source.get(src, 0) + 1
         picked.append((doc, m, d))
         if len(picked) >= k:
             break
+    for doc, m, d in overflow:
+        if len(picked) >= k:
+            break
+        src = m["source"]
+        if per_source.get(src, 0) < 3:
+            per_source[src] = per_source.get(src, 0) + 1
+            picked.append((doc, m, d))
 
     chunks = [(doc, m["source"], m["section"], round(d, 4))
               for doc, m, d in picked]
