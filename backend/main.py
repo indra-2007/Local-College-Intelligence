@@ -137,37 +137,14 @@ def list_tables():
 
 def get_schema():
     """
-    Return (table_names_list, schema_text) where schema_text has one clearly
-    separated block per table so the LLM can unambiguously map questions to
-    the correct table.
+    Return (table_names_list, schema_text) with sample rows and distinct
+    categorical values so the LLM maps user terms to exact cell values.
     """
     conn = get_db()
-    cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
-    tables = [row[0] for row in cur.fetchall()]
-    blocks = []
-    for t in tables:
-        cur2 = conn.execute(f"PRAGMA table_info({t});")
-        cols = cur2.fetchall()
-        col_names = [c[1] for c in cols]
-        col_defs = ", ".join(f"{c[1]} {c[2]}" for c in cols)
-
-        lines = []
-        lines.append(f"[{t}] Columns: {col_defs}")
-        # 1 sample row is enough for the LLM to see value types
-        try:
-            cur3 = conn.execute(f'SELECT * FROM "{t}" LIMIT 1;')
-            row = cur3.fetchone()
-            if row:
-                sample = ", ".join(
-                    f"{col_names[j]}={repr(v)}" for j, v in enumerate(row)
-                )
-                lines.append(f"    e.g. {sample}")
-        except Exception:
-            pass
-        blocks.append("\n".join(lines))
-    conn.close()
-    schema_text = "\n\n".join(blocks)
-    return tables, schema_text
+    try:
+        return llm_service.build_schema_context(conn)
+    finally:
+        conn.close()
 
 
 def is_safe_sql(sql: str) -> bool:
@@ -505,8 +482,13 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
         "IMPORTANT: 'attendance__' is ALREADY a 0–100 percentage (e.g. 86 means 86%) — NEVER multiply or divide 'attendance__' by 100.0 or total_classes_held (use WHERE attendance__ < 75 and AVG(attendance__) directly; only use '* 100.0 / total_classes_held' with 'classes_attended'); "
         "CRITICAL for SQLite integer division on marks: SQLite does integer division on integers (12 / 15 = 0); ALWAYS multiply by 100.0 FIRST and use .0 on divisors when dividing *_max_N_ sums by the SUM of their max values (e.g. (q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0), NEVER / 15 * 100 or / 100; "
         "if the question is a follow-up: if it asks to 'check in every course', 'all courses', or a different course, expand to UNION ALL or switch to that course; otherwise reuse the SAME table and WHERE filter from the previous turn's [SQL: ...] and add the requested columns; never write a JOIN without an ON clause; "
-        "CRITICAL: There is NO 'placement_packages' table in the database — placement salary/package data exists ONLY in documents (RAG); if asked about packages or salaries, only write SQL for the student-count part and leave placement figures to the document context; "
+        "CRITICAL: There is NO 'placement_packages' table in the database — placement salary/package data exists ONLY in documents (RAG); if asked about student count/CGPA AND packages/salaries, ONLY query students_all_200 for the student count/CGPA and NEVER join cie_marks_200_students or compute AVG/MAX of marks/CGPA as a substitute; "
+        "CRITICAL: NEVER join students_all_200 with cie_marks_200_students on usn (they are separate cohorts: 1RV25... vs 1RV26...); "
         "CRITICAL: To get credits per course, query the 'credits' column from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai) — do NOT try to get credits from students_all_200 as it has no 'course_code' or 'credits' column; "
+        "CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:': "
+        "in students_all_200, AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'), CSE = department_code = 'CS' (or program = 'CSE'), Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'), Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'), hostel = hostel_status = 'Hosteller', day scholar = hostel_status = 'Day Scholar'; "
+        "in cie_marks_200_students, branch uses 'AIML', 'CD', 'CSE', 'CY' (has 1RV26... USNs, separate from students_all_200 1RV25... USNs — never JOIN them on usn); "
+        "in attendance_* tables, 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch — to filter attendance by student branch/program, JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program; "
         "no markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
         f"Question: {req.prompt}\n"
@@ -519,7 +501,7 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
             model=req.model,  # None = use shared active model
             temperature=0.0,
             num_predict=450,
-            num_ctx=3072,
+            num_ctx=4096,
         )
     except RuntimeError as e:
         raise HTTPException(status_code=502, detail=str(e))

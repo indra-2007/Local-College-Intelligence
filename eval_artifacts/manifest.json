@@ -1,0 +1,159 @@
+{
+  "generated_at_utc": "2026-11-29T18:41:14.299516+00:00",
+  "git_commit": "4daf4ae48b8cf991907a0deabddd9c68309461b3",
+  "git_branch": "feature/rag-and-frontend-updates",
+  "hardware": {
+    "os": "Linux 6.18.33.2-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "python": "3.14.4",
+    "cpu_count": 16,
+    "ram_total_gb": 11.68,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "vram_total_mb": "8188",
+      "driver": "592.00"
+    }
+  },
+  "environment": {
+    "ollama_models": [
+      "qwen2.5-coder:7b"
+    ],
+    "active_model": "qwen2.5-coder:7b"
+  },
+  "stage_status": {
+    "P1_ragas": {
+      "status": "ok",
+      "runs": 3,
+      "queries": 15,
+      "routing_accuracy_pct": 100.0,
+      "hybrid_exact_match_pct": 68.89
+    },
+    "P2_sql": {
+      "status": "ok",
+      "runs": 3,
+      "models_tested": [
+        "qwen2.5-coder:7b"
+      ],
+      "overall_execution_accuracy_pct": 92.31
+    },
+    "P3_security": {
+      "status": "ok",
+      "rbac_leak_count": 0,
+      "sql_block_rate_pct": 100.0,
+      "external_egress_bytes": 0
+    },
+    "P4_multiturn": {
+      "status": "ok",
+      "runs": 3,
+      "stateless_accuracy_pct": 60.0,
+      "rewritten_accuracy_pct": 80.0
+    },
+    "P5_perf": {
+      "status": "ok",
+      "ttft_p50_ms": 3983.2,
+      "tokens_per_sec_p50": 33.8,
+      "peak_vram_mb": 5236.0,
+      "peak_ram_mb": 1509.5,
+      "ngrok": {
+        "ngrok_active": true,
+        "public_url": "https://swimmer-alienate-cilantro.ngrok-free.dev",
+        "target_addr": "http://localhost:3000",
+        "localhost_p50_ms": null,
+        "ngrok_p50_ms": 453.1,
+        "ngrok_p95_ms": 593.4,
+        "overhead_p50_ms": null,
+        "ngrok_reported_http_p50_ms": 90.6,
+        "ngrok_reported_http_p95_ms": 528.9
+      }
+    },
+    "P6_ops": {
+      "status": "ok",
+      "docs_count": 41,
+      "chunks_count": 392,
+      "csv_rows": 1400,
+      "chroma_mb": 5.24,
+      "sqlite_mb": 0.24,
+      "failure_counts": {
+        "routing_miss": 0,
+        "sql_error": 6,
+        "retrieval_miss": 11,
+        "synthesis_miss": 3
+      }
+    }
+  },
+  "input_checksums_sha256": {
+    "structured_data/attendance_CI234AI.csv": "8fbdbb9b9b0d734cf8aebd7a7fa86ab85e7ef57becefc43c928f8090f4cc3415",
+    "structured_data/attendance_CS233AI.csv": "6b1f722364393151534e8640413374699dc3662605fab4b63f610fd2a596009e",
+    "structured_data/attendance_CS235AT.csv": "8ba0e4f700d550e1090b774fd5c6a8eee25efd937fc41399ae088dc6319952f5",
+    "structured_data/attendance_CS236AT.csv": "e8b3aab57a0e0502f622539f6e3a80b78b17cae60894a877f3073db8d60d1ab1",
+    "structured_data/attendance_MA231TF.csv": "dc74de49bdcb93c576322928c770d3b0ba26432af561921053ad4e20d7049313",
+    "structured_data/cie_marks_200_students.csv": "636877c8b84e29c1c4ad77c09ea502226c4c1f5824529e4c0db6b97b24fdb4a5",
+    "structured_data/students_all_200.csv": "32e003b9ac1adcf6e018a8728081fc914c7389863d8e32274d15517d15c7c150",
+    "unstructured_data/synthetic/README.md": "1f16aa5c3f9c387b39cdf7042de014851d2c342c28905b4c9dbbc118a7a3ad3f",
+    "unstructured_data/synthetic/academic_calendar_sem3.md": "cca8ca1439bb23ee2467929051210ec7a96c64f146862a431b3f11da075ff840",
+    "unstructured_data/synthetic/attendance_grading.md": "469ae103a46b3794582a82e51909476b602d5b11cd12cb2bd9add909a71f5a55",
+    "unstructured_data/synthetic/el_team_rules.md": "c8e6572edb040ee1e023e005f7ea838de49ee8125bd163d453d98ce273cb3df6",
+    "unstructured_data/synthetic/fee_payment_circular.md": "7c87d92a8d4ba25f3141a0b471b60a95a613c805a05b09a501eab592fe2436a4",
+    "unstructured_data/synthetic/handbook_academic_assessment.md": "4e87e98b0870bb33bef6f997cf794dd6aa5ea2e7bcd3abf32136895cad7b16c3",
+    "unstructured_data/synthetic/handbook_academic_registration.md": "eb567160773b017c6216274021a28034a8effe5ba9016c4a75cef3aa00307656",
+    "unstructured_data/synthetic/handbook_clubs_discipline.md": "f7bee2952ad08f027c38c8fffb27ee9af70e5f4f4d3aa63042f2b8d43676f05e",
+    "unstructured_data/synthetic/handbook_student_services.md": "fba5648b868451cb8c771ff0ced265a254666c0c4377491e21e76bf1802d212f",
+    "unstructured_data/synthetic/hostel_README.md": "b68fbd2786cb09e6ddca86890f16a910d98e2f97ddebebc73991a02c61e7108d",
+    "unstructured_data/synthetic/library_borrowing.md": "bc08f17190de5b6a3cfa4970fc9aed375697b35f146f1499631e4e3f0f7dd72d",
+    "unstructured_data/synthetic/library_online.md": "e00b979c2037cc69c4b4a6f61d0ba89a1b49465672ef42503ad0dea6dccbb3ce",
+    "unstructured_data/synthetic/nri_pg_fees.md": "855de3f3e80e8416d90e51951d59622e8bfa5ac9e2a90233412a82b93ac77a1a",
+    "unstructured_data/synthetic/placement_2025_26.md": "3110ab3b01904cb2e1e468296c100908ba62ccfb6630d6042eaac6bd7f8ff9cd",
+    "unstructured_data/synthetic/rvce_anti_ragging_rules.md": "408b052b6571ee3cb0f4fd3a83ff7575152d973b8d6c7c98cf1fd29428994ad6",
+    "unstructured_data/synthetic/rvce_hostel_facilities.md": "c97507af1e6a9f4e42c26f5956bb566cdfa7a76cf1bc76057ab67f9a8c398781",
+    "unstructured_data/synthetic/rvce_hostel_information_official_site.md": "d97da832b0e55ec86932ed790bc99819bf006b3e135db0a7d9266eb811af5c38",
+    "unstructured_data/synthetic/scheme_ci_sem3_sem4.md": "ff191fcc31e1103a5a7755c5067ae03500c3c892a8f4bed6689f89e5268809a5",
+    "unstructured_data/synthetic/syllabus_advanced_ai_ml.md": "87ab01201abf00d30af85544f1a0dfdb9de0894260fbe11cac95acae075b9b0e",
+    "unstructured_data/synthetic/syllabus_ae_courses.md": "9916f620ec1a4c38d6f5eeb4cb8d04d49773ed9655cac69b1a999f588326af18",
+    "unstructured_data/synthetic/syllabus_ai_software.md": "2b09c05cc99989b38ffc9feccb74efdb0c54675940ff0fa8fbdee42dc2bb86e2",
+    "unstructured_data/synthetic/syllabus_bioinspired.md": "2ace676a25d2fbbb4d094582c08f7c81efb13be652418a84ae2b24ebaa6d99e0",
+    "unstructured_data/synthetic/syllabus_bridge_c.md": "9447a1124b644f3b6fd43779c7f582ff9d6d01278753c78b4935cef6fb5e1b05",
+    "unstructured_data/synthetic/syllabus_bridge_math.md": "834e68c4c31db742fd8a129162ec4fde09d86cdbd391d5cce801961a425198fe",
+    "unstructured_data/synthetic/syllabus_cn.md": "f86a1791a50437c7e12be00f734f255a19078228d13fb38d912b5429cccbf1ff",
+    "unstructured_data/synthetic/syllabus_cps.md": "98c69021749ac487c4ede41cf8830e2d14c2d03fac9000168975f00dd86f7a00",
+    "unstructured_data/synthetic/syllabus_daa.md": "d2172767329f97ac3590303193ad2568487388cc3942dd40ecc8a378d1ecad61",
+    "unstructured_data/synthetic/syllabus_dsa.md": "9c86aa5fa518ed1a4a5ea4d4a1a2820660a92e9e180feb55d1b39c6f207a2db8",
+    "unstructured_data/synthetic/syllabus_dtl.md": "35a49c714166288ce76116baf9fb985cdb590a659ded2e3704d82b277acee5e0",
+    "unstructured_data/synthetic/syllabus_environment.md": "b2191e20cfc5c7e3753969c314146b31b685462ee473d06ffc870860fcff41ea",
+    "unstructured_data/synthetic/syllabus_kdr.md": "259e84a3ceee45d44b82ec39e4e676dd476e5f3d7ab8ffd5996d167c00e5d46d",
+    "unstructured_data/synthetic/syllabus_linear_algebra.md": "09df25591f8d9adf6aa9fdfa3370d816d0c4600fef949c1f32ef335f2b072eb3",
+    "unstructured_data/synthetic/syllabus_linux.md": "d60d6589291fdc32f3dccbdc89b487d10937a86b08ec37fbdd57e87c40cc256f",
+    "unstructured_data/synthetic/syllabus_material_science.md": "84db16be105187151c222178285086284a253d0c2454f9f931d7608a5b24d219",
+    "unstructured_data/synthetic/syllabus_os.md": "4a0d713d601b7794338d68a22def4fad07b11873594009b85750c73dd2617654",
+    "unstructured_data/synthetic/syllabus_probability_statistics.md": "faada73da09974c07392a21acd4ce833858e99df24074ea3801fcbd773f7d8b6",
+    "unstructured_data/synthetic/syllabus_quantum.md": "398db1124e5b5c289b286ee0b20d882ee7615f73cdf6c52923f46f84a3c23ac0",
+    "unstructured_data/synthetic/syllabus_quantum_algorithms.md": "889915dad32829e796de600efefa8ce2ea4d8f3a540e0c27945e79cc9b130ab5",
+    "unstructured_data/synthetic/syllabus_synthetic_data.md": "94060289c8548d7894a552f7de320c557bb136ae43765aebd07bacd697c65cc5",
+    "unstructured_data/synthetic/timetable_ci_sem3_b.md": "fabdbd182e008678ca000ea4d284ece8fba85df6e843cd73b1d121fe3b391b9f",
+    "unstructured_data/synthetic/timetable_ci_sem3_c.md": "032b9934c049b66e77a921ff66c5f0b2f4b78ed813d700cc4df61e1549b8625d",
+    "unstructured_data/synthetic/ug_fee_structure.md": "7e0ea28d7416ca3b7f3c983f16c74fe4ffbcdb2f5cf04e03753cad9b06fffe41"
+  },
+  "output_checksums_sha256": {
+    "eval_artifacts/EVALUATION_REPORT.md": "a883f1bf51305dbcc8745bbeaf941d2c2faced966fd4d83b1e0eca59f11a555e",
+    "eval_artifacts/failure_taxonomy.json": "f528269a184d574f58bf7c9b2b0eb33e7771de35bd8608361ad3809c32c01dff",
+    "eval_artifacts/p1_ablation_chunk_topk.csv": "64f4b3d7140620acaa5c359d1ba3268b8d124b56aac0bc3991eb02ecfd3ea23d",
+    "eval_artifacts/p1_ablation_chunk_topk.md": "ce5d6b8c91cb0e482c3a657082158e9849abe746677c04bfda83b6edb5310895",
+    "eval_artifacts/p1_ragas_ablation.png": "9397d28a88e5f7720dd85833848da2162647728d8fb2b742d371cc32123ed17f",
+    "eval_artifacts/p1_ragas_summary.csv": "28529f26d73c1ce49ca0faec9fdda6e986d81ad5ca0c13f753cb45633eedc5df",
+    "eval_artifacts/p1_ragas_summary.md": "9d833bb824ae1924b4e352ad5096349962560addbd7bef2c865d072ac177bbfd",
+    "eval_artifacts/p2_sql_accuracy.csv": "a8dbbc84271fc53d6c7ec85b2f6a3015288727ab2749808dd99ef3007880a5e5",
+    "eval_artifacts/p2_sql_accuracy.md": "714b6514d1f85bd025cbf35bfae6e920e6e25f4522fd2d2e6a92fec5a5abb22d",
+    "eval_artifacts/p2_sql_accuracy.png": "30dbb37f9ce7d06b9c69c91059b2bd3a4ee361050d11483a5c00ac4295f8b0ce",
+    "eval_artifacts/p3_security_audit.csv": "89a662c547b8d5b844074ba81b65bd5c23c5426b2c839090a3df0da3bcdc1a32",
+    "eval_artifacts/p3_security_audit.md": "864caadb043b15070cd3d8a711f0a22b0679d4c2734bb032fe023c8bb8380091",
+    "eval_artifacts/p4_multiturn_context.csv": "dcbc3d179a8735b6a865629e06b53fbea8552db3fee577f7ac48a98f16f3ae1a",
+    "eval_artifacts/p4_multiturn_context.md": "d24cb0e27ff5f4b7bb269ad13df356e97c2cbafb0616413dbfff5100ddc821b7",
+    "eval_artifacts/p5_concurrency_fifo.csv": "d41ed003d5129850f6af2be2eef988909d48daf8aadce9cdb8100489633f7a54",
+    "eval_artifacts/p5_concurrency_fifo.md": "2d779137804b50d94a71a7fe2e34ad3ab4aadfb4f662cb5dc550a9d042f7f480",
+    "eval_artifacts/p5_latency_concurrency.png": "f9633f336af9f859c437074ff3b02d47f96806531d10edae9f496940174ce371",
+    "eval_artifacts/p5_latency_waterfall.csv": "ebea076cafc42d80e5df1412449554d149743b8f16ccb92256b564338bd47fbc",
+    "eval_artifacts/p5_latency_waterfall.md": "179fcc9e4c4cadc0349de2e53d8f6c3518a426823c7b75cfcdcd1405ea8f3901",
+    "eval_artifacts/p6_ingestion_ops.csv": "e50febf5e231d32aae7113e27c136130b7ed1524580c84b3ddd09391d1d10689",
+    "eval_artifacts/p6_ingestion_ops.md": "8e02c03841bc58f3b453c211f482f10094ab38d631d55454b44bb30dbf1f2268",
+    "eval_artifacts/traces.jsonl": "5af76cb2cb197bbd436696234d4438f29275ede66cd4ae111170aae37cd5d808"
+  }
+}

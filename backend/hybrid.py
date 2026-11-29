@@ -69,17 +69,16 @@ def _extract_sql(raw: str) -> str:
 
 # ─── Step 1: Query Router ────────────────────────────────────────────────────
 
-_DATA_SIGNALS = (
-    "average", "avg", "mean", "count", "how many", "which students", "list students",
-    "list all students", "top ", "lowest", "highest", "scored", "score", "cie marks",
-    "total cie", "el score", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8",
-    "attendance", "classes attended", "usn", "1rv", "branch", "section",
-    "cgpa", "hosteller", "kcet", "comedk", "admitted", "failed", "fail",
-    "bus_opted", "student", "students", "marks", "attendance__",
+_DATA_ENTITY_SIGNALS = (
+    "student", "students", "usn", "1rv", "cgpa", "cie", "marks", "total cie",
+    "el score", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8",
+    "hosteller", "hostellers", "day scholar", "kcet", "comedk",
+    "bus_opted", "attendance__", "classes attended", "branch", "section",
 )
 _DOC_SIGNALS = (
     "policy", "policies", "regulation", "regulations", "handbook", "circular",
     "syllabus", "syllabi", "document", "documents", "threshold", "target", "attainment",
+    "covered", "topics", "topic", "unit", "units", "module", "modules",
     "eligibility", "eligible", "condonation", "scheme", "rule", "rules", "criteria",
     "stand for", "represent", "meaning", "definition", "consequence", "penalty",
     "fee", "fees", "tuition", "quota", "passing", "standard", "standards",
@@ -91,6 +90,10 @@ _DOC_SIGNALS = (
 )
 
 
+def _has_word(text: str, phrase: str) -> bool:
+    return bool(re.search(r"\b" + re.escape(phrase) + r"\b", text))
+
+
 def route_query(
     question: str,
     tables: list[str],
@@ -98,14 +101,24 @@ def route_query(
     history: list[dict] | None = None,
 ) -> str:
     """
-    Fast query routing: evaluates deterministic keyword signals first (<1ms).
+    Fast query routing: evaluates word-boundary deterministic signals (<1ms).
     Falls back to LLM classification only for ambiguous queries.
     """
     q_lower = question.lower()
-    has_data = any(sig in q_lower for sig in _DATA_SIGNALS) or any(t.lower() in q_lower for t in tables)
-    has_doc = any(sig in q_lower for sig in _DOC_SIGNALS)
+    # Check concrete SQL entities (or table names)
+    has_entity = any(_has_word(q_lower, sig) for sig in _DATA_ENTITY_SIGNALS) or any(
+        _has_word(q_lower, t.lower()) for t in tables
+    ) or ("1rv" in q_lower)
+    # 'attendance' counts as data when asking about actual student/course attendance, not pure policy
+    is_pure_att_policy = any(
+        p in q_lower for p in ("minimum attendance", "attendance policy", "attendance requirement", "attendance required")
+    )
+    has_att_data = _has_word(q_lower, "attendance") and not is_pure_att_policy
+    has_data = has_entity or has_att_data
 
-    # Fast path: instant classification without calling Ollama (saves 3–5 seconds)
+    # Pure scheme/policy/placement questions without student/table entities shouldn't force SQL
+    has_doc = any(_has_word(q_lower, sig) for sig in _DOC_SIGNALS)
+    # 'department' or 'dept' alone with 'students' is SQL_ONLY; don't let generic words hijack SQL_ONLY
     if has_data and has_doc:
         return HYBRID
     if has_data and not has_doc:
@@ -207,7 +220,8 @@ def run_sql(
         "- If the question is a follow-up: if it asks to 'check in every course', 'all courses', or a different course, expand to UNION ALL or switch to that course; otherwise reuse the SAME table and WHERE filter from the previous turn's [SQL: ...] and add the requested columns.\n"
         "- When asked 'in more than one course', 'more than N times', or 'at least N', aggregate/filter in SQL using GROUP BY student_name, usn HAVING COUNT(*) > 1 (or COUNT(DISTINCT course_name) > 1) so SQL returns ONLY the qualifying students and their counts/courses.\n"
         "- Never write a JOIN without a valid ON condition.\n"
-        "- CRITICAL: There is NO 'placement_packages' table in the database. Placement salary/package data exists ONLY in documents (RAG), never in SQL. If asked about placement packages or salary statistics, do NOT write SQL for them — just answer the SQL part (e.g. student count with CGPA threshold) and leave placement figures to the document context.\n"
+        "- CRITICAL: There is NO 'placement_packages' table in the database. Placement salary/package data exists ONLY in documents (RAG), never in SQL. If asked about student count/CGPA AND placement packages/salaries/averages, ONLY query students_all_200 for the student count/CGPA — NEVER join cie_marks_200_students or compute AVG/MAX of marks/CGPA as a substitute for placement packages.\n"
+        "- CRITICAL: NEVER join students_all_200 with cie_marks_200_students on usn (they are separate cohorts: 1RV25... vs 1RV26...).\n"
         "- CRITICAL: To get credits per course, query the 'credits' column directly from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai). Do NOT try to get credits from students_all_200 — it has no 'course_code' or 'credits' column.\n"
         "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
         "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
@@ -296,7 +310,7 @@ def run_rag(question: str, role: str, k: int = 6) -> dict:
     """
     embedder = _get_embedder()
     q_vec = embedder.encode([question], normalize_embeddings=True).tolist()
-    fetch_k = max(k * 2, 12)
+    fetch_k = max(k * 3, 18)
 
     try:
         col = _get_collection()
@@ -327,12 +341,12 @@ def run_rag(question: str, role: str, k: int = 6) -> dict:
 
     scored.sort(key=lambda x: x[0])
 
-    # Keep at most 2 chunks per source file so diverse documents surface
+    # Keep at most 3 chunks per source file so multi-page syllabi + diverse docs both surface
     picked = []
     per_source: dict[str, int] = {}
     for _, doc, m, d in scored:
         src = m["source"]
-        if per_source.get(src, 0) >= 2:
+        if per_source.get(src, 0) >= 3:
             continue
         per_source[src] = per_source.get(src, 0) + 1
         picked.append((doc, m, d))
@@ -419,6 +433,8 @@ def synthesize(
         "Answer ONLY from the context and previous turns in this chat provided below. Do not use any external knowledge.\n\n"
         "Rules:\n"
         "- Cite document sources as [filename › section] when you use them.\n"
+        "- Focus ONLY on the current Question; if the user switched to a new course/topic compared to earlier turns, do NOT carry over course codes or syllabus details from the old course.\n"
+        "- Department code mapping in SQL results: 'CI' = AIML / CSE (AI & ML), 'CS' = CSE, 'CD' = Data Science / Computer Science & Design, 'CY' = Cyber Security. When SQL filters by department_code = 'CI', treat that result as the AIML department.\n"
         "- NEVER invent [SQL: ...] blocks, database counts, or student numbers if [STRUCTURED DATA] is not present in the context.\n"
         "- If one source (SQL or Documents) returned 0 rows or is unavailable, STILL answer using the other source that IS available and explicitly mention the 0-row / unavailable part.\n"
         "- Only say 'I could not find this in the available data.' if NEITHER source contains relevant information.\n"
@@ -669,8 +685,8 @@ def ask(
     tables, schema = _get_schema()
 
     # ── 1. Route classification ───────────────────────────────────────────────
-    route = route_query(question, tables, model, history=history)
     rag_query = llm_service.contextualize_search_query(question, history, model=model)
+    route = route_query(rag_query if history else question, tables, model, history=history)
 
     # ── 2. Run sub-tasks (SQL and/or RAG; parallel when HYBRID) ──────────────
     sql_data: dict | None = None
