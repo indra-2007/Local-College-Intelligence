@@ -233,27 +233,19 @@ def run_sql(
         f"{hint_block}"
         f"{role_note}"
         "Rules:\n"
-        "- Use ONLY exact column names from the schema above (including trailing underscores like el_score__max_40_ and attendance__); pick the single best table whose columns match the question UNLESS asked for 'each course', 'every course', 'all courses', or 'across courses'.\n"
-        "- CRITICAL for multi-course attendance queries: ALWAYS use a single JOIN with a compact subquery uniting all 5 attendance tables:\n"
-        "  SELECT s.usn, s.student_name, s.current_cgpa, a.course_name, a.attendance__ FROM students_all_200 s JOIN (SELECT usn, course_name, attendance__ FROM attendance_ci234ai UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs233ai UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs235at UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs236at UNION ALL SELECT usn, course_name, attendance__ FROM attendance_ma231tf) a ON s.usn = a.usn WHERE s.usn = '...';\n"
-        "  NEVER repeat the JOIN students_all_200 inside each UNION branch!\n"
-        "- Prefer filtering directly on that table's own columns (e.g. WHERE branch = 'CSE') instead of subqueries to other tables.\n"
+        "- Use ONLY exact column names from the schema above (including trailing underscores like el_score__max_40_ and attendance__); pick the single best table whose columns match the question unless asked across multiple courses.\n"
+        "- Prefer filtering directly on that table's own columns instead of subqueries to other tables.\n"
         "- Numeric columns compare as numbers.\n"
         "- IMPORTANT: 'attendance__' is ALREADY a 0–100 percentage (e.g. 86 means 86%) — NEVER multiply or divide 'attendance__' by 100.0 or total_classes_held (use WHERE attendance__ < 75 and AVG(attendance__) directly; only use '* 100.0 / total_classes_held' with 'classes_attended').\n"
         "- CRITICAL for SQLite integer division on marks: SQLite does integer division on integers (12 / 15 = 0!). "
         "ALWAYS multiply by 100.0 FIRST and use .0 on divisors when dividing *_max_N_ sums by the SUM of their max values "
         "(e.g. AVG((q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0)), NEVER write / 15 * 100 or / 100.\n"
-        "- If the question is a follow-up: if it asks to 'check in every course', 'all courses', or a different course, expand to UNION ALL or switch to that course; otherwise reuse the SAME table and WHERE filter from the previous turn's [SQL: ...] and add the requested columns.\n"
-        "- When asked 'in more than one course', 'more than N times', or 'at least N', aggregate/filter in SQL using GROUP BY student_name, usn HAVING COUNT(*) > 1 (or COUNT(DISTINCT course_name) > 1) so SQL returns ONLY the qualifying students and their counts/courses.\n"
+        "- If the question is a follow-up: if it asks about additional or all courses, expand or switch accordingly; otherwise reuse the relevant table and WHERE filter from the previous turn and add the requested columns.\n"
         "- Never write a JOIN without a valid ON condition.\n"
-        "- CRITICAL: There is NO 'placement_packages' table in the database. Placement salary/package data exists ONLY in documents (RAG), never in SQL. If asked about student count/CGPA AND placement packages/salaries/averages, ONLY query students_all_200 for the student count/CGPA — NEVER join cie_marks_200_students or compute AVG/MAX of marks/CGPA as a substitute for placement packages.\n"
-        "- CRITICAL: NEVER query markdown filenames (such as handbook_academic_assessment, attendance_grading, placement_2025_26, scheme_ci_sem3_sem4) as SQL tables — they are documents, NOT SQL tables! Use ONLY exact table names listed in Tables: above.\n"
-        "- CRITICAL: NEVER join students_all_200 with cie_marks_200_students on usn (they are separate cohorts: 1RV25... vs 1RV26...).\n"
-        "- CRITICAL: To get credits per course, query the 'credits' column directly from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai). Do NOT try to get credits from students_all_200 — it has no 'course_code' or 'credits' column.\n"
         "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
         "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
-        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (has 1RV26... USNs, separate from students_all_200 1RV25... USNs — never JOIN them on usn).\n"
-        "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program (e.g. AIML, CSE, CY, CD), JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
+        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV26... USNs).\n"
+        "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program, JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
         "- No markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
         f"Question: {question}\n"
@@ -287,33 +279,8 @@ def run_sql(
     except PermissionError as e:
         return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e)}
     except Exception as e:
-        err_msg = str(e)
-        # Auto-recovery for truncated multi-course queries
-        if ("incomplete input" in err_msg or "syntax error" in err_msg) and any(
-            w in question.lower() for w in ("each course", "every course", "all courses", "across courses", "all 5")
-        ):
-            usn_m = re.search(r"1RV\d{2}[A-Z]{2}\d{3}", question.upper())
-            if usn_m:
-                recovered_sql = (
-                    "SELECT s.usn, s.student_name, s.current_cgpa, a.course_name, a.attendance__ "
-                    "FROM students_all_200 s JOIN ("
-                    "SELECT usn, course_name, attendance__ FROM attendance_ci234ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs233ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs235at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs236at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_ma231tf"
-                    f") a ON s.usn = a.usn WHERE s.usn = '{usn_m.group(0)}';"
-                )
-                try:
-                    cols, rows = sql_access.execute_readonly_sql(recovered_sql, role, usn)
-                    df = pd.DataFrame(rows, columns=cols)
-                    sql = recovered_sql
-                    err_msg = None
-                except Exception:
-                    pass
-        if err_msg:
-            return {"sql": sql, "result": [], "columns": [], "row_count": 0,
-                    "error": f"SQL execution failed: {err_msg}"}
+        return {"sql": sql, "result": [], "columns": [], "row_count": 0,
+                "error": f"SQL execution failed: {e}"}
 
     clean_df = df.astype(object).where(pd.notnull(df), None)
     return {
