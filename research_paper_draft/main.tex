@@ -24,7 +24,7 @@
 \begin{document}
 
 % ─── Title & Authors ──────────────────────────────────────────────────────────
-\title{Air-Gapped Institutional Intelligence: A Dual-Engine Framework for Relational Analytics and Dense Semantic Retrieval in Local Campus Environments}
+\title{Local-First Institutional Intelligence: A Dual-Engine Framework for Relational Analytics and Dense Semantic Retrieval in Campus Environments}
 
 \author{
 \IEEEauthorblockN{Praneel P.$^{*}$, Syed Mahir$^{\dagger}$, Indranil K.$^{\ddagger}$, Student Researcher 4$^{\S}$}
@@ -50,7 +50,7 @@ This paper presents the design, mathematical foundations, and preliminary implem
 \end{abstract}
 
 \begin{IEEEkeywords}
-Retrieval-Augmented Generation (RAG), Text-to-SQL, Dense Vector Embeddings, Cosine Similarity, Role-Based Access Control, Air-Gapped Systems, Local LLM Inference.
+Retrieval-Augmented Generation (RAG), Text-to-SQL, Dense Vector Embeddings, Cosine Similarity, Role-Based Access Control, Local-First Systems, Local LLM Inference.
 \end{IEEEkeywords}
 
 % ─── SECTION I: INTRODUCTION ─────────────────────────────────────────────────
@@ -71,7 +71,7 @@ While contemporary commercial generative AI systems (e.g., OpenAI ChatGPT, Anthr
     \item \textbf{Recurring Operating Costs:} Token-based cloud API fees scale linearly with student enrollment, posing sustained recurring budget liabilities.
 \end{itemize}
 
-To resolve these challenges, this research presents an early-stage academic project titled \textit{Local College Intelligence} (C-GPT). Designed as an entirely offline, decentralized institutional assistant, C-GPT executes over an air-gapped local area network (LAN) utilizing consumer-grade institutional hardware. 
+To resolve these challenges, this research presents an early-stage academic project titled \textit{Local College Intelligence} (C-GPT). Designed as a local-first, decentralized institutional assistant with zero external AI/cloud API calls (an encrypted ngrok tunnel was active during benchmarking and relays traffic through ngrok's servers), C-GPT executes over a local area network (LAN) utilizing consumer-grade institutional hardware.
 
 The primary contributions of this paper are:
 \begin{enumerate}
@@ -106,7 +106,7 @@ Recent breakthroughs in open-weight quantized models, such as LLaMA~\cite{touvro
 \toprule
 \textbf{Dimension / Feature} & \textbf{Commercial Cloud LLMs} & \textbf{Classic Institutional Portals} & \textbf{Proposed C-GPT System} \\
 \midrule
-Network Requirement & Public Internet (Cloud Endpoints) & Local Intranet / Web Server & 100\% Air-Gapped (Local LAN) \\
+Network Requirement & Public Internet (Cloud Endpoints) & Local Intranet / Web Server & Local-First (Zero External AI/Cloud APIs) \\
 Relational Data Handling & Unstructured Copy-Paste & Hardcoded Form Queries & In-Context Text-to-SQL + AST Guard \\
 Document Policy Querying & General (Prone to Hallucinations) & Manual Keyword Search / PDFs & Dense RAG ($\mathbb{R}^{384}$) with Exact Citations \\
 Role Access Enforcement & System Prompt (Probabilistic/Leaky) & Application-Level Authentication & Pre-Retrieval Vector Set Filtering \\
@@ -179,7 +179,7 @@ This mathematical restriction guarantees database integrity across all interacti
 
 % ─── SECTION IV: SYSTEM ARCHITECTURE ─────────────────────────────────────────
 \section{Proposed System Architecture}
-The architecture of C-GPT is structured as an air-gapped, two-tier decentralized system designed to decouple presentation rendering from intensive neural computation.
+The architecture of C-GPT is structured as a local-first, two-tier decentralized system designed to decouple presentation rendering from intensive neural computation.
 
 \begin{figure}[htbp]
 \centering
@@ -342,7 +342,7 @@ The project roadmap is organized into three planned engineering phases:
 
 % ─── SECTION IX: CONCLUSION ─────────────────────────────────────────────────
 \section{Conclusion}
-This paper presented the architecture, mathematical formulations, and preliminary performance benchmarks for \textit{Local College Intelligence} (C-GPT), an air-gapped institutional assistant designed for higher education campuses. By decoupling relational SQL queries from dense semantic document retrieval, and applying pre-retrieval role-based set filtering in a 384-dimensional Euclidean vector space, the proposed system guarantees both data confidentiality and factual policy groundedness. Real-world edge hardware tests confirm that quantized local models paired with GPU memory persistence and concise generation prompts achieve 2 to 5-second response times without external cloud dependencies. This confirms that air-gapped, sovereign institutional AI is viable, cost-effective, and practical on institutional edge hardware.
+This paper presented the architecture, mathematical formulations, and preliminary performance benchmarks for \textit{Local College Intelligence} (C-GPT), a local-first institutional assistant designed for higher education campuses. By decoupling relational SQL queries from dense semantic document retrieval, and applying pre-retrieval role-based set filtering in a 384-dimensional Euclidean vector space, the proposed system guarantees both data confidentiality and factual policy groundedness. Real-world edge hardware tests confirm that quantized local models paired with GPU memory persistence and concise generation prompts achieve 2 to 5-second response times with zero external AI/cloud API calls (an encrypted ngrok tunnel was active during benchmarking and relays traffic through ngrok's servers). This confirms that local-first, sovereign institutional AI is viable, cost-effective, and practical on institutional edge hardware.
 
 % ─── REFERENCES ─────────────────────────────────────────────────────────────
 \bibliographystyle{IEEEtran}

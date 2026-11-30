@@ -273,14 +273,24 @@ def repair_sql_column_names(sql: str, conn) -> str:
     return re.sub(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", _replace_ident, sql)
 
 
-def build_schema_context(conn) -> tuple[list[str], str]:
+def build_schema_context(
+    conn,
+    allowed_tables: list[str] | None = None,
+    sample_conn=None,
+) -> tuple[list[str], str]:
     """
     Build (table_names, schema_text) including row counts, 1 sample row, and
     distinct categorical values (<= 15 unique values) for text/key columns so
     the SQL generator knows exact cell values (e.g. 'CI' vs 'AIML', 'Hosteller').
+    When allowed_tables / sample_conn are supplied (e.g. student role), table
+    definitions come from conn while sample rows & values come only from sample_conn.
     """
     cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
     tables = [row[0] for row in cur.fetchall()]
+    if allowed_tables is not None:
+        allowed_set = {t.lower() for t in allowed_tables}
+        tables = [t for t in tables if t.lower() in allowed_set]
+    sc = sample_conn if sample_conn is not None else conn
     blocks = []
     numeric_value_cols = {"credits", "semester", "batch_year"}
 
@@ -300,7 +310,7 @@ def build_schema_context(conn) -> tuple[list[str], str]:
         col_names = [c[1] for c in cols]
         col_defs = ", ".join(f"{c[1]} {c[2]}" for c in cols)
         try:
-            row_count = conn.execute(f'SELECT COUNT(*) FROM "{t}";').fetchone()[0]
+            row_count = sc.execute(f'SELECT COUNT(*) FROM "{t}";').fetchone()[0]
             lines = [f"[{t}] ({row_count} rows) Columns: {col_defs}"]
         except Exception:
             lines = [f"[{t}] Columns: {col_defs}"]
@@ -314,7 +324,7 @@ def build_schema_context(conn) -> tuple[list[str], str]:
             )
 
         try:
-            row = conn.execute(f'SELECT * FROM "{t}" LIMIT 1;').fetchone()
+            row = sc.execute(f'SELECT * FROM "{t}" LIMIT 1;').fetchone()
             if row:
                 sample = ", ".join(f"{col_names[j]}={repr(v)}" for j, v in enumerate(row))
                 lines.append(f"    e.g. {sample}")
@@ -327,7 +337,7 @@ def build_schema_context(conn) -> tuple[list[str], str]:
             if not is_text and col_name not in numeric_value_cols:
                 continue
             try:
-                rows = conn.execute(
+                rows = sc.execute(
                     f'SELECT DISTINCT "{col_name}" FROM "{t}" '
                     f'WHERE "{col_name}" IS NOT NULL ORDER BY "{col_name}" LIMIT 16;'
                 ).fetchall()

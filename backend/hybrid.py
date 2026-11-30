@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 
 import backend.llm_service as llm_service
+import backend.sql_access as sql_access
 from backend.config import DB_PATH, CHROMA_DIR, CHROMA_COLLECTION, EMBED_MODEL
 from backend.rag import _get_embedder, _get_collection, VALID_ROLES
 
@@ -34,34 +35,55 @@ SQL_ONLY = "SQL_ONLY"
 RAG_ONLY = "RAG_ONLY"
 HYBRID   = "HYBRID"
 
-# SQL safety gate
-_FORBIDDEN_SQL = ["drop", "delete", "update", "insert", "alter", "truncate", "create", "attach"]
+# SQL safety gate (cheap pre-filter; real enforcement is backend/sql_access.py)
+_FORBIDDEN_SQL_RE = re.compile(
+    r"\b(drop|delete|update|insert|replace|alter|truncate|create|attach|detach|pragma|vacuum|load_extension)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_sql_literals_and_comments(sql: str) -> str:
+    no_comments = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
+    return re.sub(r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"", "''", no_comments)
+
+
+def _is_safe_sql(sql: str) -> bool:
+    cleaned = _strip_sql_literals_and_comments(sql).strip()
+    if not re.match(r"^(SELECT|WITH)\b", cleaned, re.IGNORECASE):
+        return False
+    return not bool(_FORBIDDEN_SQL_RE.search(cleaned))
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def _get_db():
-    return sqlite3.connect(DB_PATH)
+    return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
 
 
-def _get_schema() -> tuple[list[str], str]:
+def _get_schema(role: str = "admin", usn: str | None = None) -> tuple[list[str], str]:
     """Return (table_names, schema_text) with sample rows and distinct categorical values."""
     conn = _get_db()
+    sample_conn = None
+    allowed_tables = None
     try:
-        return llm_service.build_schema_context(conn)
+        if role == "student":
+            allowed_tables = sql_access._tables_with_usn(conn) + list(sql_access.STUDENT_PUBLIC_TABLES)
+            try:
+                sample_conn = sql_access.open_for_role("student", usn)
+            except PermissionError:
+                return [], ""
+        return llm_service.build_schema_context(conn, allowed_tables=allowed_tables, sample_conn=sample_conn)
     finally:
+        if sample_conn is not None:
+            sample_conn.close()
         conn.close()
 
 
-def _is_safe_sql(sql: str) -> bool:
-    return not any(word in sql.lower() for word in _FORBIDDEN_SQL)
-
-
 def _extract_sql(raw: str) -> str:
-    match = re.search(r"```(?:sql)?\s*(SELECT.*?)```", raw, re.IGNORECASE | re.DOTALL)
+    match = re.search(r"```(?:sql)?\s*((?:SELECT|WITH)\b.*?)```", raw, re.IGNORECASE | re.DOTALL)
     if match:
         return match.group(1).strip().rstrip(";]").strip()
-    match = re.search(r"(SELECT\b.*)", raw, re.IGNORECASE | re.DOTALL)
+    match = re.search(r"((?:SELECT|WITH)\b.*)", raw, re.IGNORECASE | re.DOTALL)
     if match:
         return match.group(1).strip().rstrip(";]").strip()
     return raw.strip().rstrip(";]").strip()
@@ -173,6 +195,7 @@ def run_sql(
     model: str | None = None,
     history: list[dict] | None = None,
     doc_hint: str = "",
+    usn: str | None = None,
 ) -> dict:
     """
     Generate and execute a SELECT query.
@@ -186,7 +209,10 @@ def run_sql(
 
     role_note = ""
     if role == "student":
-        role_note = (
+        if not usn or not sql_access.USN_RE.match(usn):
+            return {"sql": None, "result": [], "columns": [], "row_count": 0,
+                    "error": "No student record is linked to this account."}
+        role_note = (  # hint only, NOT a security control
             "IMPORTANT: This query is for a student — only return aggregate or summary data, "
             "never return a full list of all students' private records.\n"
         )
@@ -207,87 +233,63 @@ def run_sql(
         f"{hint_block}"
         f"{role_note}"
         "Rules:\n"
-        "- Use ONLY exact column names from the schema above (including trailing underscores like el_score__max_40_ and attendance__); pick the single best table whose columns match the question UNLESS asked for 'each course', 'every course', 'all courses', or 'across courses'.\n"
-        "- CRITICAL for multi-course attendance queries: ALWAYS use a single JOIN with a compact subquery uniting all 5 attendance tables:\n"
-        "  SELECT s.usn, s.student_name, s.current_cgpa, a.course_name, a.attendance__ FROM students_all_200 s JOIN (SELECT usn, course_name, attendance__ FROM attendance_ci234ai UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs233ai UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs235at UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs236at UNION ALL SELECT usn, course_name, attendance__ FROM attendance_ma231tf) a ON s.usn = a.usn WHERE s.usn = '...';\n"
-        "  NEVER repeat the JOIN students_all_200 inside each UNION branch!\n"
-        "- Prefer filtering directly on that table's own columns (e.g. WHERE branch = 'CSE') instead of subqueries to other tables.\n"
+        "- Use ONLY exact column names from the schema above (including trailing underscores like el_score__max_40_ and attendance__); pick the single best table whose columns match the question unless asked across multiple courses.\n"
+        "- Prefer filtering directly on that table's own columns instead of subqueries to other tables.\n"
         "- Numeric columns compare as numbers.\n"
         "- IMPORTANT: 'attendance__' is ALREADY a 0–100 percentage (e.g. 86 means 86%) — NEVER multiply or divide 'attendance__' by 100.0 or total_classes_held (use WHERE attendance__ < 75 and AVG(attendance__) directly; only use '* 100.0 / total_classes_held' with 'classes_attended').\n"
         "- CRITICAL for SQLite integer division on marks: SQLite does integer division on integers (12 / 15 = 0!). "
         "ALWAYS multiply by 100.0 FIRST and use .0 on divisors when dividing *_max_N_ sums by the SUM of their max values "
         "(e.g. AVG((q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0)), NEVER write / 15 * 100 or / 100.\n"
-        "- If the question is a follow-up: if it asks to 'check in every course', 'all courses', or a different course, expand to UNION ALL or switch to that course; otherwise reuse the SAME table and WHERE filter from the previous turn's [SQL: ...] and add the requested columns.\n"
-        "- When asked 'in more than one course', 'more than N times', or 'at least N', aggregate/filter in SQL using GROUP BY student_name, usn HAVING COUNT(*) > 1 (or COUNT(DISTINCT course_name) > 1) so SQL returns ONLY the qualifying students and their counts/courses.\n"
+        "- If the question is a follow-up: if it asks about additional or all courses, expand or switch accordingly; otherwise reuse the relevant table and WHERE filter from the previous turn and add the requested columns.\n"
         "- Never write a JOIN without a valid ON condition.\n"
-        "- CRITICAL: There is NO 'placement_packages' table in the database. Placement salary/package data exists ONLY in documents (RAG), never in SQL. If asked about student count/CGPA AND placement packages/salaries/averages, ONLY query students_all_200 for the student count/CGPA — NEVER join cie_marks_200_students or compute AVG/MAX of marks/CGPA as a substitute for placement packages.\n"
-        "- CRITICAL: NEVER query markdown filenames (such as handbook_academic_assessment, attendance_grading, placement_2025_26, scheme_ci_sem3_sem4) as SQL tables — they are documents, NOT SQL tables! Use ONLY exact table names listed in Tables: above.\n"
-        "- CRITICAL: NEVER join students_all_200 with cie_marks_200_students on usn (they are separate cohorts: 1RV25... vs 1RV26...).\n"
-        "- CRITICAL: To get credits per course, query the 'credits' column directly from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai). Do NOT try to get credits from students_all_200 — it has no 'course_code' or 'credits' column.\n"
         "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
         "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
-        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (has 1RV26... USNs, separate from students_all_200 1RV25... USNs — never JOIN them on usn).\n"
-        "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program (e.g. AIML, CSE, CY, CD), JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
+        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV26... USNs).\n"
+        "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program, JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
         "- No markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
         f"Question: {question}\n"
         "SQL:"
     )
 
+    t_gen0 = time.perf_counter()
     try:
         result = llm_service.generate(
             prompt=prompt,
             model=model,
             temperature=0.0,
+            seed=42,
             num_predict=450,
             num_ctx=4096,
         )
     except RuntimeError as e:
-        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e)}
+        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e),
+                "sql_generation_ms": round((time.perf_counter() - t_gen0) * 1000.0, 2), "sql_execution_ms": 0.0}
+    sql_gen_ms = round((time.perf_counter() - t_gen0) * 1000.0, 2)
 
     raw_sql = result.get("response", "").strip()
     sql = _extract_sql(raw_sql)
 
     if not _is_safe_sql(sql):
         return {"sql": sql, "result": [], "columns": [], "row_count": 0,
-                "error": "Generated SQL contains forbidden operations. Rejected."}
-    if not sql.upper().startswith("SELECT"):
-        return {"sql": sql, "result": [], "columns": [], "row_count": 0,
-                "error": "LLM did not produce a SELECT statement."}
+                "error": "Generated SQL contains forbidden operations. Rejected.",
+                "sql_generation_ms": sql_gen_ms, "sql_execution_ms": 0.0}
 
     conn = _get_db()
     sql = llm_service.repair_sql_column_names(sql, conn)
-    try:
-        df = pd.read_sql_query(sql, conn)
-    except Exception as e:
-        err_msg = str(e)
-        # Auto-recovery for truncated multi-course queries
-        if ("incomplete input" in err_msg or "syntax error" in err_msg) and any(
-            w in question.lower() for w in ("each course", "every course", "all courses", "across courses", "all 5")
-        ):
-            usn_m = re.search(r"1RV\d{2}[A-Z]{2}\d{3}", question.upper())
-            if usn_m:
-                recovered_sql = (
-                    "SELECT s.usn, s.student_name, s.current_cgpa, a.course_name, a.attendance__ "
-                    "FROM students_all_200 s JOIN ("
-                    "SELECT usn, course_name, attendance__ FROM attendance_ci234ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs233ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs235at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs236at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_ma231tf"
-                    f") a ON s.usn = a.usn WHERE s.usn = '{usn_m.group(0)}';"
-                )
-                try:
-                    df = pd.read_sql_query(recovered_sql, conn)
-                    sql = recovered_sql
-                    err_msg = None
-                except Exception:
-                    pass
-        if err_msg:
-            conn.close()
-            return {"sql": sql, "result": [], "columns": [], "row_count": 0,
-                    "error": f"SQL execution failed: {err_msg}"}
     conn.close()
+    t_exec0 = time.perf_counter()
+    try:
+        cols, rows = sql_access.execute_readonly_sql(sql, role, usn)
+        df = pd.DataFrame(rows, columns=cols)
+    except PermissionError as e:
+        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e),
+                "sql_generation_ms": sql_gen_ms, "sql_execution_ms": round((time.perf_counter() - t_exec0) * 1000.0, 2)}
+    except Exception as e:
+        return {"sql": sql, "result": [], "columns": [], "row_count": 0,
+                "error": f"SQL execution failed: {e}",
+                "sql_generation_ms": sql_gen_ms, "sql_execution_ms": round((time.perf_counter() - t_exec0) * 1000.0, 2)}
+    sql_exec_ms = round((time.perf_counter() - t_exec0) * 1000.0, 2)
 
     clean_df = df.astype(object).where(pd.notnull(df), None)
     return {
@@ -296,6 +298,8 @@ def run_sql(
         "columns": list(df.columns),
         "row_count": len(df),
         "error": None,
+        "sql_generation_ms": sql_gen_ms,
+        "sql_execution_ms": sql_exec_ms,
     }
 
 
@@ -386,7 +390,8 @@ def synthesize(
     rag_data: dict | None,
     model: str | None = None,
     history: list[dict] | None = None,
-) -> str:
+    return_timings: bool = False,
+) -> str | tuple[str, float, float]:
     """
     Build a grounded synthesis prompt fusing SQL rows + RAG chunks and call the LLM.
     """
@@ -463,18 +468,31 @@ def synthesize(
         "Answer:"
     )
 
+    t_s0 = time.perf_counter()
+    t_first = None
+    chunks_out: list[str] = []
     try:
-        result = llm_service.generate(
+        for b in llm_service.stream_chat(
             prompt=prompt,
             model=model,
-            temperature=0.1,
+            temperature=0.0,
+            seed=42,
             num_predict=320,
             num_ctx=3072,
-        )
+        ):
+            if t_first is None:
+                t_first = time.perf_counter()
+            chunks_out.append(b.decode("utf-8", errors="ignore"))
     except RuntimeError as e:
-        return f"[LLM error: {e}]"
+        err = f"[LLM error: {e}]"
+        tot = round((time.perf_counter() - t_s0) * 1000.0, 2)
+        return (err, tot, tot) if return_timings else err
 
-    return result.get("response", "").strip() or "I could not find this in the available data."
+    t_s1 = time.perf_counter()
+    tot_ms = round((t_s1 - t_s0) * 1000.0, 2)
+    ttft_ms = round(((t_first - t_s0) * 1000.0) if t_first else tot_ms, 2)
+    ans = "".join(chunks_out).strip() or "I could not find this in the available data."
+    return (ans, ttft_ms, tot_ms) if return_timings else ans
 
 
 # ─── External AI Handoff Classifier ──────────────────────────────────────────
@@ -669,6 +687,7 @@ def ask(
     role: str,
     model: str | None = None,
     history: list[dict] | None = None,
+    usn: str | None = None,
 ) -> dict:
     """
     Unified hybrid query entry point.
@@ -697,32 +716,49 @@ def ask(
     if role not in VALID_ROLES:
         raise ValueError(f"Invalid role '{role}'. Must be one of {VALID_ROLES}.")
 
-    tables, schema = _get_schema()
+    tables, schema = _get_schema(role=role, usn=usn)
 
     # ── 1. Route classification ───────────────────────────────────────────────
+    t_r0 = time.perf_counter()
     rag_query = llm_service.contextualize_search_query(question, history, model=model)
     route = route_query(rag_query if history else question, tables, model, history=history)
+    route_ms = round((time.perf_counter() - t_r0) * 1000.0, 2)
 
     # ── 2. Run sub-tasks (SQL and/or RAG; parallel when HYBRID) ──────────────
     sql_data: dict | None = None
     rag_data: dict | None = None
+    vector_search_ms = 0.0
 
     if route == HYBRID:
+        t_v0 = time.perf_counter()
         rag_data = run_rag(rag_query, role)
+        vector_search_ms = round((time.perf_counter() - t_v0) * 1000.0, 2)
         doc_hint = "\n".join(
             f"[{src}]: {text[:350]}"
             for text, src, _, _ in (rag_data.get("chunks") or [])[:3]
         )
-        sql_data = run_sql(question, role, tables, schema, model, history, doc_hint=doc_hint)
+        sql_data = run_sql(question, role, tables, schema, model, history, doc_hint=doc_hint, usn=usn)
     elif route == SQL_ONLY:
-        sql_data = run_sql(question, role, tables, schema, model, history)
+        sql_data = run_sql(question, role, tables, schema, model, history, usn=usn)
     elif route == RAG_ONLY:
+        t_v0 = time.perf_counter()
         rag_data = run_rag(rag_query, role)
+        vector_search_ms = round((time.perf_counter() - t_v0) * 1000.0, 2)
 
     # ── 3. Synthesize final answer ────────────────────────────────────────────
-    answer = synthesize(question, role, route, sql_data, rag_data, model, history=history)
+    answer, synth_ttft_ms, synth_total_ms = synthesize(
+        question, role, route, sql_data, rag_data, model, history=history, return_timings=True
+    )
 
     time_taken_ms = round((time.time() - t0) * 1000)
+    timings = {
+        "route_ms": route_ms,
+        "vector_search_ms": vector_search_ms,
+        "sql_generation_ms": float((sql_data or {}).get("sql_generation_ms", 0.0)),
+        "sql_execution_ms": float((sql_data or {}).get("sql_execution_ms", 0.0)),
+        "synthesis_ttft_ms": synth_ttft_ms,
+        "synthesis_total_ms": synth_total_ms,
+    }
 
     handoff = _classify_handoff(question, route, sql_data, rag_data, role, answer)
 
@@ -736,5 +772,6 @@ def ask(
         "sql_error":        sql_data.get("error") if sql_data else None,
         "doc_sources":      rag_data.get("sources", []) if rag_data else [],
         "time_taken_ms":    time_taken_ms,
+        "timings":          timings,
         "external_handoff": handoff,
     }

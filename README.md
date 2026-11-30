@@ -1,6 +1,6 @@
 # C-GPT — Local College Intelligence
 
-> **Privacy-first, air-gapped institutional AI for RVCE.**
+> **Privacy-first, local-first institutional AI for RVCE (zero external AI/cloud API calls; an encrypted ngrok tunnel was active during benchmarking and relays traffic through ngrok's servers).**
 > No internet. No external API keys. No data leaves your network.
 
 ---
@@ -245,6 +245,15 @@ Regulations (2022 & 2024 schemes), CSE CO-PO mapping, circulars, student clubs, 
 
 > All student data is **synthetic** and generated for demonstration purposes only.
 
+### Seeded Account → USN Mapping (Demo Accounts)
+| Email | Role | Linked USN |
+|---|---|---|
+| `student@rvce.edu.in` | `student` | First USN in `students_all_200` (`1RV25CS001`) |
+| `aditi@rvce.edu.in` | `student` | Second USN in `students_all_200` (`1RV25CS002`) |
+| `faculty@rvce.edu.in` | `faculty` | `NULL` (unrestricted read-only) |
+| `hod@rvce.edu.in` | `hod` | `NULL` (unrestricted read-only) |
+| `admin@rvce.edu.in` | `admin` | `NULL` (unrestricted read-only) |
+
 ---
 
 ## Concurrency & GPU Safety
@@ -271,6 +280,22 @@ Regulations (2022 & 2024 schemes), CSE CO-PO mapping, circulars, student clubs, 
 2. Backend changes go in `backend/`; frontend changes in `web/`
 3. Run `python -m py_compile backend/*.py` and `cd web && npx tsc --noEmit` before submitting a PR
 4. The project uses conventional commits (`feat:`, `fix:`, `perf:`, `chore:`)
+
+---
+
+## Reproducing the Evaluation Suite on the Target i3 / 8 GB Server
+
+To generate a hardware-authentic report on the target i3 / 8 GB machine:
+
+```bash
+git clone https://github.com/mahirsyed27-rgb/Local-College-Intelligence.git
+cd Local-College-Intelligence
+python3 -m venv venv && source venv/bin/activate
+pip install -r backend/requirements.txt pytest matplotlib psutil
+python -m eval_suite.run_all
+```
+
+This writes all tables, charts, `manifest.json`, `traces.jsonl`, and `EVALUATION_REPORT.md` using the local hardware.
 
 ---
 

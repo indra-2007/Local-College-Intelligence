@@ -1,6 +1,6 @@
 """
 eval_suite/eval_ops.py
-[P6] Ingestion Scalability & Automated Failure Taxonomy.
+[P6] Ingestion Scalability & Automated Failure Taxonomy (grouped by distinct qid).
 Outputs:
   - eval_artifacts/p6_ingestion_ops.{csv,md}
   - eval_artifacts/failure_taxonomy.json
@@ -19,7 +19,6 @@ import pandas as pd
 
 from eval_suite.eval_common import (
     ARTIFACTS_DIR,
-    ROOT_DIR,
     TRACES_PATH,
     write_csv_and_md,
 )
@@ -45,7 +44,6 @@ def _benchmark_ingestion() -> tuple[list[list[Any]], dict[str, Any]]:
 
     embedder = _get_embedder()
 
-    # 1. Markdown chunking + embedding + ChromaDB insert into isolated EphemeralClient
     md_files = sorted(
         os.path.join(DOCS_DIR, f)
         for f in os.listdir(DOCS_DIR)
@@ -71,7 +69,6 @@ def _benchmark_ingestion() -> tuple[list[list[Any]], dict[str, Any]]:
         )
     doc_secs = max(0.001, time.perf_counter() - t0)
 
-    # 2. Structured CSV -> SQLite (:memory:) benchmark
     csv_files = sorted(
         os.path.join(STRUCTURED_DIR, f)
         for f in os.listdir(STRUCTURED_DIR)
@@ -113,54 +110,78 @@ def _benchmark_ingestion() -> tuple[list[list[Any]], dict[str, Any]]:
 
 
 def _build_failure_taxonomy() -> dict[str, Any]:
-    taxonomy: dict[str, Any] = {
-        "counts": {
-            "routing_miss": 0,
-            "sql_error": 0,
-            "retrieval_miss": 0,
-            "synthesis_miss": 0,
-        },
-        "cases": [],
-    }
-    if not os.path.exists(TRACES_PATH):
-        out_path = os.path.join(ARTIFACTS_DIR, "failure_taxonomy.json")
-        with open(out_path, "w", encoding="utf-8") as f:
-            json.dump(taxonomy, f, indent=2)
-        return taxonomy
+    """
+    Group failures by distinct qid so one failing question counts once:
+    {qid, stage, type, runs_failed, runs_total, detail}.
+    retrieval_miss ONLY if expected source file is absent from retrieved_sources;
+    synthesis_miss if expected sources are present but expected fact is missing.
+    """
+    by_qid: dict[str, dict[str, Any]] = {}
+    if os.path.exists(TRACES_PATH):
+        with open(TRACES_PATH, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                stage = rec.get("stage", "")
 
-    with open(TRACES_PATH, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            rec = json.loads(line)
-            stage = rec.get("stage", "")
+                if stage == "P1_ragas_custom":
+                    qid = str(rec.get("qid"))
+                    entry = by_qid.setdefault(qid, {"qid": qid, "stage": stage, "runs_total": 0, "runs_failed": 0, "type": None, "detail": ""})
+                    entry["runs_total"] += 1
+                    hyb = rec.get("hybrid_scores", {})
+                    exp_srcs = set(rec.get("expected_sources") or [])
+                    ret_srcs = set(rec.get("retrieved_sources") or [])
+                    if rec.get("route") != rec.get("expected_route"):
+                        entry["runs_failed"] += 1
+                        entry["type"] = "routing_miss"
+                        entry["detail"] = f"{rec.get('route')} != {rec.get('expected_route')}"
+                    elif rec.get("sql_error"):
+                        entry["runs_failed"] += 1
+                        entry["type"] = "sql_error"
+                        entry["detail"] = str(rec.get("sql_error"))[:200]
+                    elif exp_srcs and not exp_srcs.issubset(ret_srcs):
+                        entry["runs_failed"] += 1
+                        entry["type"] = "retrieval_miss"
+                        entry["detail"] = f"missing={sorted(exp_srcs - ret_srcs)}"
+                    elif hyb.get("fact_substring_match", 1.0) < 1.0:
+                        entry["runs_failed"] += 1
+                        entry["type"] = "synthesis_miss"
+                        entry["detail"] = f"excerpt={str(rec.get('answer_excerpt', ''))[:140]}"
 
-            if stage == "P1_ragas":
-                hyb = rec.get("hybrid_scores", {})
-                if rec.get("selected_route") != rec.get("expected_route"):
-                    taxonomy["counts"]["routing_miss"] += 1
-                    taxonomy["cases"].append({"stage": stage, "qid": rec.get("qid"), "type": "routing_miss", "detail": f"{rec.get('selected_route')} != {rec.get('expected_route')}"})
-                elif rec.get("sql_error"):
-                    taxonomy["counts"]["sql_error"] += 1
-                    taxonomy["cases"].append({"stage": stage, "qid": rec.get("qid"), "type": "sql_error", "detail": rec.get("sql_error")})
-                elif hyb.get("context_recall", 1.0) < 0.99:
-                    taxonomy["counts"]["retrieval_miss"] += 1
-                    taxonomy["cases"].append({"stage": stage, "qid": rec.get("qid"), "type": "retrieval_miss", "detail": f"recall={hyb.get('context_recall')}"})
-                elif hyb.get("exact_match", 1.0) < 1.0:
-                    taxonomy["counts"]["synthesis_miss"] += 1
-                    taxonomy["cases"].append({"stage": stage, "qid": rec.get("qid"), "type": "synthesis_miss", "detail": "expected_facts missing in answer"})
+                elif stage in ("P2_sql", "P2_sql_heldout"):
+                    qid = str(rec.get("qid"))
+                    entry = by_qid.setdefault(qid, {"qid": qid, "stage": stage, "runs_total": 0, "runs_failed": 0, "type": None, "detail": ""})
+                    entry["runs_total"] += 1
+                    if not rec.get("valid_sql") or not rec.get("strict_match"):
+                        entry["runs_failed"] += 1
+                        entry["type"] = "sql_error"
+                        entry["detail"] = str(rec.get("sql_error") or "strict execution mismatch")[:200]
 
-            elif stage == "P2_sql":
-                if not rec.get("valid_sql") or not rec.get("execution_match"):
-                    taxonomy["counts"]["sql_error"] += 1
-                    taxonomy["cases"].append({"stage": stage, "qid": rec.get("qid"), "type": "sql_error", "detail": rec.get("sql_error") or "execution mismatch"})
+                elif stage == "P4_multiturn":
+                    qid = str(rec.get("chain_id"))
+                    entry = by_qid.setdefault(qid, {"qid": qid, "stage": stage, "runs_total": 0, "runs_failed": 0, "type": None, "detail": ""})
+                    entry["runs_total"] += 1
+                    if not rec.get("rewritten_ok"):
+                        entry["runs_failed"] += 1
+                        exp_srcs = set(rec.get("expected_sources") or [])
+                        ret_srcs = set(rec.get("retrieved_sources") or [])
+                        if exp_srcs and not exp_srcs.issubset(ret_srcs):
+                            entry["type"] = "retrieval_miss"
+                            entry["detail"] = f"missing={sorted(exp_srcs - ret_srcs)}"
+                        else:
+                            entry["type"] = "synthesis_miss"
+                            entry["detail"] = f"rewritten='{rec.get('rewritten_query')}'"
 
-            elif stage == "P4_multiturn":
-                if not rec.get("rewritten_ok"):
-                    taxonomy["counts"]["retrieval_miss"] += 1
-                    taxonomy["cases"].append({"stage": stage, "qid": rec.get("chain_id"), "type": "retrieval_miss", "detail": f"rewritten='{rec.get('rewritten_query')}'"})
+    cases = [v for v in by_qid.values() if v["runs_failed"] > 0]
+    counts = {"routing_miss": 0, "sql_error": 0, "retrieval_miss": 0, "synthesis_miss": 0}
+    for c in cases:
+        t = c["type"]
+        if t in counts:
+            counts[t] += 1
 
+    taxonomy = {"counts_distinct_qids": counts, "cases": cases}
     out_path = os.path.join(ARTIFACTS_DIR, "failure_taxonomy.json")
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(taxonomy, f, indent=2, ensure_ascii=False)
@@ -173,5 +194,5 @@ def run_p6() -> dict[str, Any]:
     return {
         "status": "ok",
         **ingest_meta,
-        "failure_counts": tax["counts"],
+        "failure_counts_distinct_qids": tax["counts_distinct_qids"],
     }

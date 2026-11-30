@@ -1,8 +1,10 @@
-Stage / Metric,P50 (or VRAM),P95 (or RAM)
-RBAC Check,0.012,0.107
-Query Rewrite & Route,0.2,0.3
-SQL / Vector Retrieval,6034.2,7325.8
-LLM Generation,5005.1,5288.5
-TTFT (First Token),4952.4,5119.3
-Throughput (tokens/sec),40.2,56.8
-Peak Resource (VRAM MiB / RAM MiB),5236 MiB,1514.4 MiB
+Stage / Metric,P50 (ms) / Sys RAM,P95 (ms) / Ollama RSS
+RBAC Check (n=20),0.0,0.1
+Route & Rewrite (n=20),0.1,0.2
+Vector Search (n=20),0.0,27.6
+SQL Generation LLM (n=20),5686.5,7228.9
+SQL Execution SQLite (n=20),7.9,36.2
+Synthesis TTFT (n=20),4093.7,5784.5
+Synthesis Total (n=20),4452.4,6311.4
+Peak System RAM Used / Ollama RSS (MiB),2825.6 MiB,50.5 MiB
+Peak GPU VRAM (MiB),5280 MiB,N/A

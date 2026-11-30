@@ -36,17 +36,15 @@ def _optional_current_user(authorization: Optional[str]):
 
 
 def _enforce_audience(requested_role: str, user: Optional[dict]) -> str:
-    role = requested_role.strip().lower()
-    if role not in _ROLE_RANK:
+    requested = requested_role.strip().lower()
+    if requested not in _ROLE_RANK:
         raise HTTPException(status_code=400, detail=f"Invalid role '{requested_role}'.")
-    if user is not None:
-        user_role = str(user.get("role", "student")).lower()
-        if _ROLE_RANK[role] > _ROLE_RANK.get(user_role, 0):
-            raise HTTPException(
-                status_code=403,
-                detail=f"Forbidden: '{user_role}' session cannot query '{role}' audience.",
-            )
-    return role
+    if user is None:
+        return "student"  # never trust a client-supplied role without a session
+    session_role = str(user.get("role", "student")).lower()
+    if _ROLE_RANK[requested] > _ROLE_RANK.get(session_role, 0):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return requested
 
 
 def _require_staff(user: Optional[dict]):
@@ -123,6 +121,10 @@ def startup():
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def get_db():
+    return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+
+
+def _get_rw_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     return sqlite3.connect(DB_PATH)
 
@@ -148,22 +150,15 @@ def get_schema():
 
 
 def is_safe_sql(sql: str) -> bool:
-    """Block destructive SQL — LLM output is never trusted for writes."""
-    forbidden = ["drop", "delete", "update", "insert", "alter", "truncate", "create", "attach"]
-    return not any(word in sql.lower() for word in forbidden)
+    """Block destructive SQL — delegates to hybrid._is_safe_sql."""
+    from backend.hybrid import _is_safe_sql
+    return _is_safe_sql(sql)
 
 
 def extract_sql(raw: str) -> str:
     """Strip markdown fences and explanatory text, return just the SQL."""
-    # Try ```sql ... ``` block first
-    match = re.search(r"```(?:sql)?\s*(SELECT.*?)```", raw, re.IGNORECASE | re.DOTALL)
-    if match:
-        return match.group(1).strip().rstrip(";]").strip()
-    # Fall back: grab everything from first SELECT to end of string
-    match = re.search(r"(SELECT\b.*)", raw, re.IGNORECASE | re.DOTALL)
-    if match:
-        return match.group(1).strip().rstrip(";]").strip()
-    return raw.strip().rstrip(";]").strip()
+    from backend.hybrid import _extract_sql
+    return _extract_sql(raw)
 
 
 # ─── Model Management Routes ──────────────────────────────────────────────────
@@ -336,7 +331,7 @@ async def upload_file(file: UploadFile = File(...), authorization: Optional[str]
     if ext == ".sql":
         try:
             sql_text = raw_bytes.decode("utf-8", errors="ignore")
-            conn = get_db()
+            conn = _get_rw_db()
             conn.executescript(sql_text)
             conn.commit()
             conn.close()
@@ -398,7 +393,7 @@ async def upload_file(file: UploadFile = File(...), authorization: Optional[str]
                 errors="coerce",
             )
 
-    conn = get_db()
+    conn = _get_rw_db()
     # Explicitly drop existing table before recreating to ensure clean indexing and schema
     conn.execute(f'DROP TABLE IF EXISTS "{table_name}";')
     df.to_sql(table_name, conn, if_exists="replace", index=False)
@@ -450,12 +445,13 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
     5. Return results + generated SQL for transparency
     """
     user = _optional_current_user(authorization)
+    effective_role = _enforce_audience("student" if user is None else str(user.get("role", "student")), user)
     tables, schema = get_schema()
     if not tables:
         raise HTTPException(status_code=400, detail="No data uploaded yet. Upload a CSV first.")
 
     role_note = ""
-    if user and str(user.get("role", "")).lower() == "student":
+    if effective_role == "student":
         role_note = (
             "IMPORTANT: This query is for a student — only return aggregate or summary data, "
             "never return a full list of all students' private records.\n"
@@ -475,20 +471,15 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
         f"Tables:\n{schema}\n\n"
         f"{role_note}"
         "Rules: use ONLY exact column names from the schema above (including trailing underscores like el_score__max_40_ and attendance__); "
-        "pick the single best table whose columns match the question UNLESS asked for 'each course', 'every course', 'all courses', or 'across courses' — for multi-course attendance queries, ALWAYS use a single JOIN with a compact subquery uniting all 5 attendance tables:\n"
-        "  SELECT s.usn, s.student_name, s.current_cgpa, a.course_name, a.attendance__ FROM students_all_200 s JOIN (SELECT usn, course_name, attendance__ FROM attendance_ci234ai UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs233ai UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs235at UNION ALL SELECT usn, course_name, attendance__ FROM attendance_cs236at UNION ALL SELECT usn, course_name, attendance__ FROM attendance_ma231tf) a ON s.usn = a.usn WHERE s.usn = '...';\n"
+        "pick the single best table whose columns match the question unless asked across multiple courses; "
         "prefer filtering directly on that table's own columns instead of subqueries; "
         "numeric columns compare as numbers (e.g. WHERE attendance__ < 80, not < '80%'); "
         "IMPORTANT: 'attendance__' is ALREADY a 0–100 percentage (e.g. 86 means 86%) — NEVER multiply or divide 'attendance__' by 100.0 or total_classes_held (use WHERE attendance__ < 75 and AVG(attendance__) directly; only use '* 100.0 / total_classes_held' with 'classes_attended'); "
         "CRITICAL for SQLite integer division on marks: SQLite does integer division on integers (12 / 15 = 0); ALWAYS multiply by 100.0 FIRST and use .0 on divisors when dividing *_max_N_ sums by the SUM of their max values (e.g. (q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0), NEVER / 15 * 100 or / 100; "
-        "if the question is a follow-up: if it asks to 'check in every course', 'all courses', or a different course, expand to UNION ALL or switch to that course; otherwise reuse the SAME table and WHERE filter from the previous turn's [SQL: ...] and add the requested columns; never write a JOIN without an ON clause; "
-        "CRITICAL: There is NO 'placement_packages' table in the database — placement salary/package data exists ONLY in documents (RAG); if asked about student count/CGPA AND packages/salaries, ONLY query students_all_200 for the student count/CGPA and NEVER join cie_marks_200_students or compute AVG/MAX of marks/CGPA as a substitute; "
-        "CRITICAL: NEVER query markdown filenames (such as handbook_academic_assessment, attendance_grading, placement_2025_26, scheme_ci_sem3_sem4) as SQL tables — they are documents, NOT SQL tables; "
-        "CRITICAL: NEVER join students_all_200 with cie_marks_200_students on usn (they are separate cohorts: 1RV25... vs 1RV26...); "
-        "CRITICAL: To get credits per course, query the 'credits' column from each attendance_* table (e.g. SELECT DISTINCT course_code, course_name, credits FROM attendance_ci234ai) — do NOT try to get credits from students_all_200 as it has no 'course_code' or 'credits' column; "
+        "if the question is a follow-up: if it asks about additional or all courses, expand or switch accordingly; otherwise reuse the relevant table and WHERE filter from the previous turn and add the requested columns; never write a JOIN without an ON clause; "
         "CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:': "
         "in students_all_200, AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'), CSE = department_code = 'CS' (or program = 'CSE'), Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'), Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'), hostel = hostel_status = 'Hosteller', day scholar = hostel_status = 'Day Scholar'; "
-        "in cie_marks_200_students, branch uses 'AIML', 'CD', 'CSE', 'CY' (has 1RV26... USNs, separate from students_all_200 1RV25... USNs — never JOIN them on usn); "
+        "in cie_marks_200_students, branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV26... USNs); "
         "in attendance_* tables, 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch — to filter attendance by student branch/program, JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program; "
         "no markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
@@ -526,41 +517,25 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
         }
 
     # Python executes — NOT the LLM
+    import backend.sql_access as sql_access
     conn = get_db()
     generated_sql = llm_service.repair_sql_column_names(generated_sql, conn)
-    try:
-        result_df = pd.read_sql_query(generated_sql, conn)
-    except Exception as e:
-        err_msg = str(e)
-        if ("incomplete input" in err_msg or "syntax error" in err_msg) and any(
-            w in req.prompt.lower() for w in ("each course", "every course", "all courses", "across courses", "all 5")
-        ):
-            usn_m = re.search(r"1RV\d{2}[A-Z]{2}\d{3}", req.prompt.upper())
-            if usn_m:
-                recovered_sql = (
-                    "SELECT s.usn, s.student_name, s.current_cgpa, a.course_name, a.attendance__ "
-                    "FROM students_all_200 s JOIN ("
-                    "SELECT usn, course_name, attendance__ FROM attendance_ci234ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs233ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs235at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs236at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_ma231tf"
-                    f") a ON s.usn = a.usn WHERE s.usn = '{usn_m.group(0)}';"
-                )
-                try:
-                    result_df = pd.read_sql_query(recovered_sql, conn)
-                    generated_sql = recovered_sql
-                    err_msg = None
-                except Exception:
-                    pass
-        if err_msg:
-            conn.close()
-            return {
-                "error": f"SQL execution failed: {err_msg}",
-                "generated_sql": generated_sql,
-                "result": [],
-            }
     conn.close()
+    try:
+        cols, rows = sql_access.execute_readonly_sql(
+            generated_sql,
+            effective_role,
+            (user or {}).get("usn"),
+        )
+        result_df = pd.DataFrame(rows, columns=cols)
+    except PermissionError as e:
+        return {"error": str(e), "generated_sql": None, "result": []}
+    except Exception as e:
+        return {
+            "error": f"SQL execution failed: {e}",
+            "generated_sql": generated_sql,
+            "result": [],
+        }
 
     clean_df = result_df.astype(object).where(pd.notnull(result_df), None)
     return {
@@ -592,7 +567,7 @@ def delete_table(table_name: str, authorization: Optional[str] = Header(default=
     if table_name not in list_tables():
         raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found.")
     safe_name = re.sub(r"[^a-z0-9_]", "", table_name)
-    conn = get_db()
+    conn = _get_rw_db()
     conn.execute(f'DROP TABLE IF EXISTS "{safe_name}";')
     conn.commit()
     conn.close()
@@ -689,6 +664,7 @@ def ask(req: AskRequest2, authorization: Optional[str] = Header(default=None)):
             role=effective_role,
             model=req.model,
             history=req.history,
+            usn=(user or {}).get("usn"),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

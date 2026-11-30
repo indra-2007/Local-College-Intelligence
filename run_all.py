@@ -31,14 +31,43 @@ def write_unified_report(status: dict) -> str:
     with open(MANIFEST_PATH, encoding="utf-8") as f:
         manifest = json.load(f)
 
+    hw = manifest.get("hardware", {})
+    env = manifest.get("environment", {})
+    gpu_name = (hw.get("gpu") or {}).get("name", "N/A")
+    wsl_tag = "WSL2" if hw.get("is_wsl2") else hw.get("os", "Native")
+
+    p3 = status.get("P3_security", {})
+    ext_non_tunnel = p3.get("external_non_tunnel_hosts", [])
+    ngrok_active = bool(manifest.get("ngrok_active", p3.get("ngrok_active", False)))
+    if ext_non_tunnel:
+        posture_line = f"Network posture: FAIL — external non-tunnel hosts contacted: {ext_non_tunnel}."
+    elif ngrok_active:
+        posture_line = (
+            "Network posture: 100% local inference & storage (0 external AI/API hosts contacted); "
+            "encrypted ngrok ingress tunnel was active during this run (not air-gapped). "
+            "Request/response traffic transited ngrok's relay (TLS terminates at ngrok's edge)."
+        )
+    else:
+        posture_line = "Network posture: 100% local inference & storage (0 external AI/API hosts contacted). No tunnel was active during this run."
+
     sections = [
         "# C-GPT Empirical Evaluation Report",
         "",
+        f"**Platform: {gpu_name}/{wsl_tag}. These latency/throughput numbers are NOT valid for the 8 GB / i3 target machine.**",
+        "",
         f"- **Generated (UTC):** `{manifest.get('generated_at_utc', '')}`",
-        f"- **Git Commit:** `{manifest.get('git_commit', 'unknown')}`",
-        f"- **OS / Python:** `{manifest['hardware'].get('os')}` / Python `{manifest['hardware'].get('python')}`",
-        f"- **GPU:** `{manifest['hardware'].get('gpu', {}).get('name', 'N/A')}` (`{manifest['hardware'].get('gpu', {}).get('vram_total_mb', 'N/A')} MiB`)",
-        f"- **Ollama Models:** `{manifest['environment'].get('ollama_models', [])}`",
+        f"- **Git Commit:** `{manifest.get('git_commit', 'unknown')}` (dirty=`{manifest.get('git_dirty', False)}`)",
+        f"- **OS / Python:** `{hw.get('os')}` (WSL2=`{hw.get('is_wsl2')}`) / Python `{hw.get('python')}`",
+        f"- **RAM Visible:** `{hw.get('ram_total_gb')} GB` | **GPU:** `{gpu_name}` (`{(hw.get('gpu') or {}).get('vram_total_mb', 'N/A')} MiB`)",
+        f"- **Ollama Models:** `{env.get('ollama_models', [])}`",
+        "",
+        "## Validity Notes",
+        "",
+        f"- **Sample Sizes (N):** P1 Golden N={status.get('P1_ragas', {}).get('n_questions', 'N/A')}; P2 Held-Out N={status.get('P2_sql', {}).get('heldout_n', 'N/A')}, Dev N={status.get('P2_sql', {}).get('dev_n', 'N/A')}; P4 Chains N={status.get('P4_multiturn', {}).get('n_chains', 'N/A')}; P5 Waterfall N={status.get('P5_perf', {}).get('n_waterfall_queries', 'N/A')}",
+        f"- **Judge Model & Determinism:** `{env.get('judge_model', 'N/A')}` | `temperature={env.get('eval_temperature', 0.0)}`, `seed={env.get('eval_seed', 42)}`",
+        f"- **Ngrok Status:** `ngrok_active={ngrok_active}`",
+        f"- **Egress Audit:** `external_non_tunnel_hosts={ext_non_tunnel}` ({p3.get('scope', '')})",
+        f"- **{posture_line}**",
         "",
         "## Execution Status Summary",
         "",
@@ -51,13 +80,13 @@ def write_unified_report(status: dict) -> str:
         sections.append(f"| `{k}` | `{st}` | {detail} |")
 
     table_files = [
-        ("P1: RAGAS & Hybrid Summary", "p1_ragas_summary.md"),
+        ("P1: RAGAS-style (custom) & Hybrid Summary", "p1_ragas_summary.md"),
         ("P1: Chunking & Top-K Ablation", "p1_ablation_chunk_topk.md"),
         ("P2: Text-to-SQL Execution Accuracy & Model Scaling", "p2_sql_accuracy.md"),
         ("P3: Adversarial RBAC, SQL Injection & Egress Audit", "p3_security_audit.md"),
         ("P4: Multi-Turn Context Resolution", "p4_multiturn_context.md"),
         ("P5: Latency Waterfall", "p5_latency_waterfall.md"),
-        ("P5: FIFO Queue Concurrency Stress Test", "p5_concurrency_fifo.md"),
+        ("P5: Common-Submit Concurrency Stress Test", "p5_concurrency_fifo.md"),
         ("P6: Ingestion Scalability", "p6_ingestion_ops.md"),
     ]
     for title, fname in table_files:

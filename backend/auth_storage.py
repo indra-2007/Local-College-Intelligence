@@ -44,6 +44,22 @@ def verify_password(password: str, hashed: str) -> bool:
     except Exception:
         return False
 
+def _first_student_usns(limit: int) -> list[str]:
+    """Query institutional DB for the first N student USNs (never invented)."""
+    try:
+        from backend.config import DB_PATH
+        if not os.path.exists(DB_PATH):
+            return []
+        ic = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            rows = ic.execute("SELECT usn FROM students_all_200 ORDER BY rowid ASC LIMIT ?", (limit,)).fetchall()
+            return [r[0] for r in rows if r and r[0]]
+        finally:
+            ic.close()
+    except Exception:
+        return []
+
+
 def init_storage_db():
     """Create tables for authentication, sessions, and chat history if not present."""
     conn = get_storage_db()
@@ -56,9 +72,13 @@ def init_storage_db():
                 name TEXT NOT NULL,
                 role TEXT NOT NULL,
                 department TEXT DEFAULT 'CSE',
+                usn TEXT,
                 created_at TEXT NOT NULL
             );
         """)
+        existing_cols = {c[1].lower() for c in conn.execute("PRAGMA table_info(users);").fetchall()}
+        if "usn" not in existing_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN usn TEXT;")
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -96,23 +116,26 @@ def init_storage_db():
         """)
 
         # Ensure standard institutional dev accounts exist (idempotent even on existing DBs)
+        student_usns = _first_student_usns(2)
         seed_accounts = [
-            ("usr_student_01", "student@rvce.edu.in", "Student@123", "Rohan K.", "student", "CSE"),
-            ("usr_student_02", "aditi@rvce.edu.in", "Student@123", "Aditi Rao", "student", "CSE"),
-            ("usr_faculty_01", "faculty@rvce.edu.in", "Faculty@123", "Dr. Rajesh K.", "faculty", "Mathematics"),
-            ("usr_hod_01", "hod@rvce.edu.in", "Hod@123", "Dr. Sunitha M.", "hod", "CSE"),
-            ("usr_admin_01", "admin@rvce.edu.in", "Admin@123", "Campus Administrator", "admin", "IT Administration"),
-            ("usr_praneel_01", "praneelp.cs25@rvce.edu.in", "12345678", "Praneel P.", "admin", "CSE"),
+            ("usr_student_01", "student@rvce.edu.in", "Student@123", "Rohan K.", "student", "CSE", student_usns[0] if len(student_usns) > 0 else None),
+            ("usr_student_02", "aditi@rvce.edu.in", "Student@123", "Aditi Rao", "student", "CSE", student_usns[1] if len(student_usns) > 1 else None),
+            ("usr_faculty_01", "faculty@rvce.edu.in", "Faculty@123", "Dr. Rajesh K.", "faculty", "Mathematics", None),
+            ("usr_hod_01", "hod@rvce.edu.in", "Hod@123", "Dr. Sunitha M.", "hod", "CSE", None),
+            ("usr_admin_01", "admin@rvce.edu.in", "Admin@123", "Campus Administrator", "admin", "IT Administration", None),
+            ("usr_praneel_01", "praneelp.cs25@rvce.edu.in", "12345678", "Praneel P.", "admin", "CSE", None),
         ]
         now = datetime.utcnow().isoformat()
-        for uid, email, pwd, name, role, dept in seed_accounts:
-            existing = conn.execute("SELECT 1 FROM users WHERE email = ?", (email.lower(),)).fetchone()
+        for uid, email, pwd, name, role, dept, usn in seed_accounts:
+            existing = conn.execute("SELECT id, usn FROM users WHERE email = ?", (email.lower(),)).fetchone()
             if not existing:
                 phash = hash_password(pwd)
                 conn.execute(
-                    "INSERT INTO users (id, email, password_hash, name, role, department, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (uid, email.lower(), phash, name, role, dept, now)
+                    "INSERT INTO users (id, email, password_hash, name, role, department, usn, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (uid, email.lower(), phash, name, role, dept, usn, now)
                 )
+            elif existing[1] is None and usn is not None:
+                conn.execute("UPDATE users SET usn = ? WHERE id = ?", (usn, existing[0]))
 
     conn.close()
 
@@ -123,7 +146,7 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
     init_storage_db()
     conn = get_storage_db()
     cur = conn.execute(
-        "SELECT id, email, password_hash, name, role, department FROM users WHERE email = ?",
+        "SELECT id, email, password_hash, name, role, department, usn FROM users WHERE email = ?",
         (email.strip().lower(),)
     )
     row = cur.fetchone()
@@ -132,7 +155,7 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
     if not row:
         return None
 
-    uid, uemail, phash, name, role, dept = row
+    uid, uemail, phash, name, role, dept, usn = row
     if not verify_password(password, phash):
         return None
 
@@ -141,7 +164,8 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
         "email": uemail,
         "name": name,
         "role": role,
-        "department": dept
+        "department": dept,
+        "usn": usn,
     }
 
 def create_auth_session(user_id: str, days_valid: int = 30) -> str:
@@ -168,7 +192,7 @@ def get_user_by_token(token: str) -> Optional[Dict[str, Any]]:
     conn = get_storage_db()
     cur = conn.execute(
         """
-        SELECT u.id, u.email, u.name, u.role, u.department, s.expires_at
+        SELECT u.id, u.email, u.name, u.role, u.department, u.usn, s.expires_at
         FROM auth_sessions s
         JOIN users u ON s.user_id = u.id
         WHERE s.token = ? AND s.expires_at > ?
@@ -186,7 +210,8 @@ def get_user_by_token(token: str) -> Optional[Dict[str, Any]]:
         "email": row[1],
         "name": row[2],
         "role": row[3],
-        "department": row[4]
+        "department": row[4],
+        "usn": row[5],
     }
 
 def delete_auth_session(token: str) -> bool:
@@ -197,7 +222,7 @@ def delete_auth_session(token: str) -> bool:
     conn.close()
     return True
 
-def create_or_update_user(email: str, password: str, name: str, role: str, department: str = "CSE") -> Dict[str, Any]:
+def create_or_update_user(email: str, password: str, name: str, role: str, department: str = "CSE", usn: Optional[str] = None) -> Dict[str, Any]:
     """Create or update a user account with a secure PBKDF2 hash."""
     init_storage_db()
     email_clean = email.strip().lower()
@@ -211,27 +236,27 @@ def create_or_update_user(email: str, password: str, name: str, role: str, depar
         if existing:
             uid = existing[0]
             conn.execute(
-                "UPDATE users SET password_hash = ?, name = ?, role = ?, department = ? WHERE id = ?",
-                (phash, name, role, department, uid)
+                "UPDATE users SET password_hash = ?, name = ?, role = ?, department = ?, usn = COALESCE(?, usn) WHERE id = ?",
+                (phash, name, role, department, usn, uid)
             )
         else:
             uid = f"usr_{secrets.token_hex(6)}"
             conn.execute(
-                "INSERT INTO users (id, email, password_hash, name, role, department, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (uid, email_clean, phash, name, role, department, now)
+                "INSERT INTO users (id, email, password_hash, name, role, department, usn, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (uid, email_clean, phash, name, role, department, usn, now)
             )
     conn.close()
-    return {"id": uid, "email": email_clean, "name": name, "role": role, "department": department}
+    return {"id": uid, "email": email_clean, "name": name, "role": role, "department": department, "usn": usn}
 
 def list_users() -> List[Dict[str, Any]]:
     """Return all registered institutional users without exposing password hashes."""
     init_storage_db()
     conn = get_storage_db()
-    cur = conn.execute("SELECT id, email, name, role, department, created_at FROM users ORDER BY created_at ASC")
+    cur = conn.execute("SELECT id, email, name, role, department, usn, created_at FROM users ORDER BY created_at ASC")
     rows = cur.fetchall()
     conn.close()
     return [
-        {"id": r[0], "email": r[1], "name": r[2], "role": r[3], "department": r[4], "created_at": r[5]}
+        {"id": r[0], "email": r[1], "name": r[2], "role": r[3], "department": r[4], "usn": r[5], "created_at": r[6]}
         for r in rows
     ]
 
