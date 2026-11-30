@@ -56,7 +56,7 @@
       "peak_ram_mb": 1514.4,
       "ngrok": {
         "ngrok_active": true,
-        "public_url": "https://swimmer-alienate-cilantro.ngrok-free.dev",
+        "public_url": "<redacted>",
         "target_addr": "http://localhost:3000",
         "localhost_p50_ms": null,
         "ngrok_p50_ms": 417.0,

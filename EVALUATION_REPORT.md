@@ -14,7 +14,7 @@
 | `P2_sql` | `ok` | runs=3, models_tested=['qwen2.5-coder:7b'], overall_execution_accuracy_pct=100.0 |
 | `P3_security` | `ok` | rbac_leak_count=0, sql_block_rate_pct=100.0, external_egress_bytes=0 |
 | `P4_multiturn` | `ok` | runs=3, stateless_accuracy_pct=60.0, rewritten_accuracy_pct=80.0 |
-| `P5_perf` | `ok` | ttft_p50_ms=4952.4, tokens_per_sec_p50=40.2, peak_vram_mb=5236.0, peak_ram_mb=1514.4, ngrok={'ngrok_active': True, 'public_url': 'https://swimmer-alienate-cilantro.ngrok-free.dev', 'target_addr': 'http://localhost:3000', 'localhost_p50_ms': None, 'ngrok_p50_ms': 417.0, 'ngrok_p95_ms': 724.1, 'overhead_p50_ms': None, 'ngrok_reported_http_p50_ms': 91.0, 'ngrok_reported_http_p95_ms': 503.9} |
+| `P5_perf` | `ok` | ttft_p50_ms=4952.4, tokens_per_sec_p50=40.2, peak_vram_mb=5236.0, peak_ram_mb=1514.4, ngrok={'ngrok_active': True, 'public_url': '<redacted>', 'target_addr': 'http://localhost:3000', 'localhost_p50_ms': None, 'ngrok_p50_ms': 417.0, 'ngrok_p95_ms': 724.1, 'overhead_p50_ms': None, 'ngrok_reported_http_p50_ms': 91.0, 'ngrok_reported_http_p95_ms': 503.9} |
 | `P6_ops` | `ok` | docs_count=41, chunks_count=392, csv_rows=1400, chroma_mb=5.24, sqlite_mb=0.24, failure_counts={'routing_miss': 0, 'sql_error': 0, 'retrieval_miss': 12, 'synthesis_miss': 3} |
 
 ## P1: RAGAS & Hybrid Summary
