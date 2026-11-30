@@ -245,6 +245,15 @@ Regulations (2022 & 2024 schemes), CSE CO-PO mapping, circulars, student clubs, 
 
 > All student data is **synthetic** and generated for demonstration purposes only.
 
+### Seeded Account → USN Mapping (Demo Accounts)
+| Email | Role | Linked USN |
+|---|---|---|
+| `student@rvce.edu.in` | `student` | First USN in `students_all_200` (`1RV25CS001`) |
+| `aditi@rvce.edu.in` | `student` | Second USN in `students_all_200` (`1RV25CS002`) |
+| `faculty@rvce.edu.in` | `faculty` | `NULL` (unrestricted read-only) |
+| `hod@rvce.edu.in` | `hod` | `NULL` (unrestricted read-only) |
+| `admin@rvce.edu.in` | `admin` | `NULL` (unrestricted read-only) |
+
 ---
 
 ## Concurrency & GPU Safety
