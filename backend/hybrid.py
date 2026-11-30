@@ -173,6 +173,7 @@ def run_sql(
     model: str | None = None,
     history: list[dict] | None = None,
     doc_hint: str = "",
+    usn: str | None = None,
 ) -> dict:
     """
     Generate and execute a SELECT query.
@@ -673,6 +674,7 @@ def ask(
     role: str,
     model: str | None = None,
     history: list[dict] | None = None,
+    usn: str | None = None,
 ) -> dict:
     """
     Unified hybrid query entry point.
@@ -717,9 +719,9 @@ def ask(
             f"[{src}]: {text[:350]}"
             for text, src, _, _ in (rag_data.get("chunks") or [])[:3]
         )
-        sql_data = run_sql(question, role, tables, schema, model, history, doc_hint=doc_hint)
+        sql_data = run_sql(question, role, tables, schema, model, history, doc_hint=doc_hint, usn=usn)
     elif route == SQL_ONLY:
-        sql_data = run_sql(question, role, tables, schema, model, history)
+        sql_data = run_sql(question, role, tables, schema, model, history, usn=usn)
     elif route == RAG_ONLY:
         rag_data = run_rag(rag_query, role)
 

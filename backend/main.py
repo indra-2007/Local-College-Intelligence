@@ -36,17 +36,15 @@ def _optional_current_user(authorization: Optional[str]):
 
 
 def _enforce_audience(requested_role: str, user: Optional[dict]) -> str:
-    role = requested_role.strip().lower()
-    if role not in _ROLE_RANK:
+    requested = requested_role.strip().lower()
+    if requested not in _ROLE_RANK:
         raise HTTPException(status_code=400, detail=f"Invalid role '{requested_role}'.")
-    if user is not None:
-        user_role = str(user.get("role", "student")).lower()
-        if _ROLE_RANK[role] > _ROLE_RANK.get(user_role, 0):
-            raise HTTPException(
-                status_code=403,
-                detail=f"Forbidden: '{user_role}' session cannot query '{role}' audience.",
-            )
-    return role
+    if user is None:
+        return "student"  # never trust a client-supplied role without a session
+    session_role = str(user.get("role", "student")).lower()
+    if _ROLE_RANK[requested] > _ROLE_RANK.get(session_role, 0):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return requested
 
 
 def _require_staff(user: Optional[dict]):
@@ -450,12 +448,13 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
     5. Return results + generated SQL for transparency
     """
     user = _optional_current_user(authorization)
+    effective_role = _enforce_audience("student" if user is None else str(user.get("role", "student")), user)
     tables, schema = get_schema()
     if not tables:
         raise HTTPException(status_code=400, detail="No data uploaded yet. Upload a CSV first.")
 
     role_note = ""
-    if user and str(user.get("role", "")).lower() == "student":
+    if effective_role == "student":
         role_note = (
             "IMPORTANT: This query is for a student — only return aggregate or summary data, "
             "never return a full list of all students' private records.\n"
@@ -689,6 +688,7 @@ def ask(req: AskRequest2, authorization: Optional[str] = Header(default=None)):
             role=effective_role,
             model=req.model,
             history=req.history,
+            usn=(user or {}).get("usn"),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
