@@ -17,6 +17,7 @@ import json
 import math
 import os
 import platform
+import random
 import re
 import subprocess
 import sys
@@ -70,10 +71,49 @@ def mean_sd(values: list[float]) -> tuple[float, float]:
     return mu, math.sqrt(var)
 
 
-def fmt_mean_sd(values: list[float], decimals: int = 2, pct: bool = False) -> str:
-    mu, sd = mean_sd(values)
-    suffix = "%" if pct else ""
-    return f"{mu:.{decimals}f}{suffix} ± {sd:.{decimals}f}{suffix}"
+def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    if n == 0:
+        return (0.0, 0.0)
+    p = k / n
+    d = 1.0 + z * z / n
+    c = (p + z * z / (2.0 * n)) / d
+    h = z * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n)) / d
+    return (max(0.0, c - h), min(1.0, c + h))
+
+
+def bootstrap_ci(values: list[float], B: int = 10000, seed: int = 0) -> tuple[float, float]:
+    if not values:
+        return (0.0, 0.0)
+    r = random.Random(seed)
+    n = len(values)
+    m = sorted(sum(r.choice(values) for _ in range(n)) / n for _ in range(B))
+    return (m[int(0.025 * B)], m[int(0.975 * B)])
+
+
+def fmt_wilson(passed: float, n: int, decimals: int = 1) -> str:
+    if n == 0:
+        return "N/A (n=0)"
+    k = round(passed)
+    lo, hi = wilson_ci(k, n)
+    p = (passed / n) * 100.0
+    return f"{p:.{decimals}f}% [{lo*100:.{decimals}f}%, {hi*100:.{decimals}f}%] (n={n})"
+
+
+def fmt_bootstrap(values: list[float], decimals: int = 3, pct: bool = False) -> str:
+    if not values:
+        return "N/A (n=0)"
+    mu = sum(values) / len(values)
+    lo, hi = bootstrap_ci(values)
+    s = "%" if pct else ""
+    return f"{mu:.{decimals}f}{s} [{lo:.{decimals}f}{s}, {hi:.{decimals}f}{s}] (n={len(values)})"
+
+
+def fact_in_text(fact: str, text: str) -> bool:
+    f = normalize_text(fact).replace("–", "-")
+    t = normalize_text(text).replace("–", "-")
+    if not f:
+        return False
+    return bool(re.search(rf"(?<![\d.]){re.escape(f)}(?![\d.])", t))
 
 
 def write_csv_and_md(
@@ -222,6 +262,20 @@ def cosine_similarity(vec_a, vec_b) -> float:
     return float(np.dot(a, b) / denom)
 
 
+def get_judge_model() -> tuple[str | None, str]:
+    """Return (model_name_for_ollama, label) preferring a non-answering model if installed."""
+    try:
+        import backend.llm_service as llm_service
+        active = llm_service.get_active_model()
+        models = [m.get("name", "") for m in llm_service.get_installed_models() if m.get("name")]
+        others = [m for m in models if m != active]
+        if others:
+            return others[0], others[0]
+        return active, f"self-judged ({active})"
+    except Exception:
+        return None, "self-judged (unknown)"
+
+
 def judge_ragas_metrics(
     question: str,
     answer: str,
@@ -231,14 +285,14 @@ def judge_ragas_metrics(
     retrieved_sources: list[str],
     context_text: str,
     embedder=None,
-) -> dict[str, float]:
+) -> dict[str, Any]:
     """
-    Compute reproducible, 100% local RAGAS-aligned metrics:
-      - context_precision: fraction of retrieved sources matching expected_sources (or 1.0 if none expected)
+    Compute reproducible, 100% local RAGAS-style (custom) metrics:
+      - source_precision_at_k: fraction of retrieved sources matching expected_sources
       - context_recall: fraction of expected_facts / expected_sources covered in retrieved context
-      - faithfulness: fraction of answer claims supported by context (checked via local LLM judge + lexical grounding)
-      - answer_relevancy: semantic similarity (embedder cosine) + fact coverage
-      - exact_match: 1.0 if all expected_facts appear in answer (case-insensitive), else fraction matched
+      - faithfulness: local LLM judge score (temperature=0, seed=42) against retrieved context
+      - answer_relevancy: embedder cosine similarity + fact coverage
+      - fact_substring_match: 1.0 if all expected_facts appear in answer with numeric boundaries
     """
     ans_low = normalize_text(answer)
     ctx_low = normalize_text(context_text)
@@ -246,33 +300,32 @@ def judge_ragas_metrics(
     if expected_sources:
         if retrieved_sources:
             hits = sum(1 for s in retrieved_sources if s in expected_sources)
-            context_precision = hits / len(retrieved_sources)
+            source_precision = hits / len(retrieved_sources)
         else:
-            context_precision = 0.0
+            source_precision = 0.0
         src_hits = sum(1 for s in expected_sources if s in retrieved_sources)
         src_recall = src_hits / len(expected_sources)
     else:
-        context_precision = 1.0 if not retrieved_sources else 0.5
+        source_precision = 1.0 if not retrieved_sources else 0.5
         src_recall = 1.0
 
     if expected_facts:
-        ctx_fact_hits = sum(1 for f in expected_facts if normalize_text(f) in ctx_low)
+        ctx_fact_hits = sum(1 for f in expected_facts if fact_in_text(f, ctx_low))
         fact_recall = ctx_fact_hits / len(expected_facts)
         context_recall = (0.5 * src_recall + 0.5 * fact_recall) if expected_sources else fact_recall
     else:
         context_recall = src_recall
 
-    # Exact-match / key-fact accuracy on final answer
     if expected_facts:
-        ans_fact_hits = sum(1 for f in expected_facts if normalize_text(f) in ans_low)
-        exact_match = 1.0 if ans_fact_hits == len(expected_facts) else 0.0
+        ans_fact_hits = sum(1 for f in expected_facts if fact_in_text(f, ans_low))
+        fact_match = 1.0 if ans_fact_hits == len(expected_facts) else 0.0
         fact_f1 = ans_fact_hits / len(expected_facts)
     else:
-        exact_match = 1.0 if ans_low and "could not find" not in ans_low else 0.0
-        fact_f1 = exact_match
+        fact_match = 1.0 if ans_low and "could not find" not in ans_low else 0.0
+        fact_f1 = fact_match
 
-    # Faithfulness: local Ollama NLI check when context exists, backed by lexical grounding
     faithfulness = 0.0
+    judge_model, judge_label = get_judge_model()
     if answer.strip() and context_text.strip():
         try:
             import backend.llm_service as llm_service
@@ -286,7 +339,9 @@ def judge_ragas_metrics(
             )
             res = llm_service.generate(
                 prompt=judge_prompt,
+                model=judge_model,
                 temperature=0.0,
+                seed=42,
                 num_predict=10,
                 num_ctx=3072,
             )
@@ -301,7 +356,6 @@ def judge_ragas_metrics(
     elif not answer.strip():
         faithfulness = 0.0
 
-    # Answer relevancy: cosine similarity between question/ground_truth and answer
     answer_relevancy = fact_f1
     if embedder is not None and answer.strip():
         try:
@@ -313,9 +367,10 @@ def judge_ragas_metrics(
             answer_relevancy = fact_f1
 
     return {
-        "context_precision": round(context_precision, 4),
+        "source_precision_at_k": round(source_precision, 4),
         "context_recall": round(context_recall, 4),
         "faithfulness": round(faithfulness, 4),
         "answer_relevancy": round(answer_relevancy, 4),
-        "exact_match": round(exact_match, 4),
+        "fact_substring_match": round(fact_match, 4),
+        "judge_label": judge_label,
     }
