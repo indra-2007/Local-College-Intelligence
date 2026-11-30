@@ -283,6 +283,22 @@ Regulations (2022 & 2024 schemes), CSE CO-PO mapping, circulars, student clubs, 
 
 ---
 
+## Reproducing the Evaluation Suite on the Target i3 / 8 GB Server
+
+To generate a hardware-authentic report on the target i3 / 8 GB machine:
+
+```bash
+git clone https://github.com/mahirsyed27-rgb/Local-College-Intelligence.git
+cd Local-College-Intelligence
+python3 -m venv venv && source venv/bin/activate
+pip install -r backend/requirements.txt pytest matplotlib psutil
+python -m eval_suite.run_all
+```
+
+This writes all tables, charts, `manifest.json`, `traces.jsonl`, and `EVALUATION_REPORT.md` using the local hardware.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE) for details.

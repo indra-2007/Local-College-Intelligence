@@ -181,8 +181,17 @@ def get_hardware_and_env() -> tuple[dict[str, Any], dict[str, Any]]:
     except Exception:
         pass
 
+    is_wsl2 = False
+    try:
+        if os.path.exists("/proc/version"):
+            with open("/proc/version", encoding="utf-8", errors="ignore") as vf:
+                is_wsl2 = "microsoft" in vf.read().lower()
+    except Exception:
+        pass
+
     hardware = {
         "os": f"{platform.system()} {platform.release()}",
+        "is_wsl2": is_wsl2,
         "machine": platform.machine(),
         "python": platform.python_version(),
         "cpu_count": os.cpu_count(),
@@ -190,16 +199,24 @@ def get_hardware_and_env() -> tuple[dict[str, Any], dict[str, Any]]:
         "gpu": gpu_info,
     }
 
-    ollama_models: list[str] = []
+    ollama_models: list[dict[str, str]] = []
     try:
         import backend.llm_service as llm_service
-        ollama_models = [m.get("name", "") for m in llm_service.get_installed_models() if m.get("name")]
+        ollama_models = [
+            {"name": m.get("name", ""), "digest": m.get("digest", "")}
+            for m in llm_service.get_installed_models()
+            if m.get("name")
+        ]
     except Exception:
         pass
 
+    _, judge_label = get_judge_model()
     environment = {
         "ollama_models": ollama_models,
         "active_model": _get_active_model_safe(),
+        "judge_model": judge_label,
+        "eval_temperature": 0.0,
+        "eval_seed": 42,
     }
     return hardware, environment
 
@@ -217,6 +234,29 @@ def build_manifest(status: dict[str, Any]) -> str:
     hardware, environment = get_hardware_and_env()
     git_commit = _run_cmd(["git", "rev-parse", "HEAD"]) or "unknown"
     git_branch = _run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"]) or "unknown"
+    git_dirty = bool(_run_cmd(["git", "status", "--porcelain"]))
+
+    # SHA-256 of SQL prompt in backend/hybrid.py, golden set, and held-out set
+    sql_prompt_sha256 = "unknown"
+    try:
+        import inspect
+        import backend.hybrid as hybrid
+        src = inspect.getsource(hybrid.run_sql)
+        sql_prompt_sha256 = hashlib.sha256(src.encode("utf-8")).hexdigest()
+    except Exception:
+        pass
+
+    golden_sha256 = "unknown"
+    try:
+        from eval_suite.eval_ragas import GOLDEN_DATASET
+        golden_sha256 = hashlib.sha256(json.dumps(GOLDEN_DATASET, sort_keys=True).encode("utf-8")).hexdigest()
+    except Exception:
+        pass
+
+    heldout_path = os.path.join(ROOT_DIR, "eval_suite", "data", "sql_heldout.json")
+    heldout_sha256 = sha256_file(heldout_path) if os.path.exists(heldout_path) else "unknown"
+
+    ngrok_active = bool((status.get("P5_perf") or {}).get("ngrok", {}).get("ngrok_active", False))
 
     input_hashes: dict[str, str] = {}
     for pattern in (
@@ -237,8 +277,15 @@ def build_manifest(status: dict[str, Any]) -> str:
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "git_commit": git_commit,
         "git_branch": git_branch,
+        "git_dirty": git_dirty,
+        "ngrok_active": ngrok_active,
         "hardware": hardware,
         "environment": environment,
+        "eval_hashes_sha256": {
+            "sql_prompt_run_sql": sql_prompt_sha256,
+            "golden_dataset": golden_sha256,
+            "sql_heldout_json": heldout_sha256,
+        },
         "stage_status": status,
         "input_checksums_sha256": input_hashes,
         "output_checksums_sha256": output_hashes,
