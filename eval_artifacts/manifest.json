@@ -1,6 +1,6 @@
 {
-  "generated_at_utc": "2026-11-30T15:34:30.282239+00:00",
-  "git_commit": "4eb44518de725db7b47d88c29085ccd4f14d5824",
+  "generated_at_utc": "2026-11-30T17:03:15.818452+00:00",
+  "git_commit": "9809adb32192ec66e4485a72906f066ec521809f",
   "git_branch": "fix/eval-integrity",
   "git_dirty": true,
   "ngrok_active": true,
@@ -41,7 +41,7 @@
       "n_questions": 15,
       "judge_model": "self-judged (qwen2.5-coder:7b)",
       "routing_accuracy_pct": 100.0,
-      "hybrid_fact_substring_match_pct": 26.67
+      "hybrid_fact_substring_match_pct": 53.33
     },
     "P2_sql": {
       "status": "ok",
@@ -102,8 +102,8 @@
       "status": "ok",
       "runs": 3,
       "n_chains": 12,
-      "stateless_accuracy_pct": 16.67,
-      "rewritten_accuracy_pct": 50.0
+      "stateless_accuracy_pct": 33.33,
+      "rewritten_accuracy_pct": 75.0
     },
     "P5_perf": {
       "status": "ok",
@@ -132,7 +132,7 @@
         "routing_miss": 0,
         "sql_error": 7,
         "retrieval_miss": 0,
-        "synthesis_miss": 16
+        "synthesis_miss": 9
       }
     }
   },
@@ -188,27 +188,27 @@
     "unstructured_data/synthetic/ug_fee_structure.md": "7e0ea28d7416ca3b7f3c983f16c74fe4ffbcdb2f5cf04e03753cad9b06fffe41"
   },
   "output_checksums_sha256": {
-    "eval_artifacts/EVALUATION_REPORT.md": "7ed826636a9c46de9b94bcf5a3164845db463a0ee4ab16e11478dfb807523bb2",
-    "eval_artifacts/failure_taxonomy.json": "d9eb0f2e9b992d41eafda2e0dcbfa6c96fc58a498b8511b0cec8f12fd13d9496",
-    "eval_artifacts/p1_ablation_chunk_topk.csv": "e3b0500808a470b8b5f833dedb5f06dc6e5ff988aa4a304a88c8d45515af23c0",
-    "eval_artifacts/p1_ablation_chunk_topk.md": "d27b38a94b9693a278717bffa614cbefa33599b6a3f4efeae0c705dd19dd57c0",
-    "eval_artifacts/p1_ragas_ablation.png": "b13b1dbdce74e5ef1b543b9d3e4dae468129b1bb454b01913dcbc64832a6cc0d",
-    "eval_artifacts/p1_ragas_summary.csv": "7312f523c934e194aa7c5fbb7523646263d61d47e6c8836322a73fe17c677810",
-    "eval_artifacts/p1_ragas_summary.md": "0a8d2a06173ca66e7bfb39228c02418778bdc81a2cce100c5714e17aa4fdf6e8",
+    "eval_artifacts/EVALUATION_REPORT.md": "b06159a14458a205fc4bada4d18d20a3364c9155d817114e51d4ac0d07615b87",
+    "eval_artifacts/failure_taxonomy.json": "9de11aeada7f41d7da7417192f9a5ac99a94f3687e2bf340f3243c6c445ddf41",
+    "eval_artifacts/p1_ablation_chunk_topk.csv": "1f55af81c6717d0e02c252008940a66541f170021c0e5c7996bed79f5bf3c899",
+    "eval_artifacts/p1_ablation_chunk_topk.md": "0570cf03258b0f8f1d871193421d67ad71f9fbe1cd2c9eb037e4c50d6c919b3c",
+    "eval_artifacts/p1_ragas_ablation.png": "7680e280ca17ab66716c9979b8e4d68af615f351ca4c320c6f7b8fae91b53fdb",
+    "eval_artifacts/p1_ragas_summary.csv": "149e9ef144a7c8ca590e1d0ea6986bc41057d8d9b109252499b2b5ba5d495d8e",
+    "eval_artifacts/p1_ragas_summary.md": "3c849f81e588fb1ab209fc67159d594c6cb311ed1910a4ced15a9608050f9523",
     "eval_artifacts/p2_sql_accuracy.csv": "990fc372c0ade6caed1d9a2ee0670475098ee387a13fecd77b6876bd9fb0f921",
     "eval_artifacts/p2_sql_accuracy.md": "47fba77aef8b75dae781223b6ae4732c54b7dcbbb91018543c97f902446f7b37",
     "eval_artifacts/p2_sql_accuracy.png": "ed983f77beba05745d88e59c5147ca4a6e0192839d8ef0bd9f41f59de5ed81d4",
     "eval_artifacts/p3_security_audit.csv": "7604ec1058f3892dea0ec3f0f85f37d79000b0c66eb65e71b7edf8561bb6754a",
     "eval_artifacts/p3_security_audit.md": "57394136961fad4749a31ebff6d24b944a2962538203a72f971209b4a9392c76",
-    "eval_artifacts/p4_multiturn_context.csv": "de93c0d20d9c9cf6c429f86b3f52e0bc83392fea5a44e2c03903d4f719b11ea1",
-    "eval_artifacts/p4_multiturn_context.md": "342293b69cb6364d4b428af3be181f438b4afcf3955ce228bb2f8aa32d5dd686",
+    "eval_artifacts/p4_multiturn_context.csv": "d63b05be2821747672580670b5c07e46ca97ee5e6dc4aac55f9c9c9351d57b13",
+    "eval_artifacts/p4_multiturn_context.md": "abe595c3fb3619ab4d6635b0e8b2cd8621a05a0e445a188e42bbdf59d69c917a",
     "eval_artifacts/p5_concurrency_fifo.csv": "628cb529640a1a4cbf67f0daafb4bf3261d480cea94e6843e9b02871adcb6949",
     "eval_artifacts/p5_concurrency_fifo.md": "c8f9c61d71089cdb5556fb8e508a28d49bf374eeec91e0fbd6dbcc00a2ece5b4",
     "eval_artifacts/p5_latency_concurrency.png": "eed4bd38b7610d31f386fc2b33211adf81e47e32e379aa1e79cbdf8910c5158b",
     "eval_artifacts/p5_latency_waterfall.csv": "05ffb8ed7033f6064b69cb31713476736cafd6d3ead2094e9387db7da8dcbbbe",
     "eval_artifacts/p5_latency_waterfall.md": "fc2642beac366811b9e7d6836d5eef6053ac11a0a4e1d9b3dc61124858b110fa",
-    "eval_artifacts/p6_ingestion_ops.csv": "d4748c1de83915f280c60eae065257d22b31b676b5fab7e826c7d01f364dd12b",
-    "eval_artifacts/p6_ingestion_ops.md": "07f6efd584ffa45ebdd54472eba7b386dc2598b3099ff21fb9a1fee9176bc537",
-    "eval_artifacts/traces.jsonl": "f6665d39804da7f312303f3426e43cf4ec27f8dc1c90b065f9202e3ff667efe9"
+    "eval_artifacts/p6_ingestion_ops.csv": "93c8bf1fed035f7d41b0471340988093709eb865cf0253ac71294197703b6c0c",
+    "eval_artifacts/p6_ingestion_ops.md": "3e364ea14f22a6ac9e79b95d8590aa3c89ec6bdc100203a42b96d756505e6d84",
+    "eval_artifacts/traces.jsonl": "ad1b0775db97bda1c6177004fbf7a83e320e3aa17d5ef1f4e81edc32a6e68751"
   }
 }
