@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 
 import backend.llm_service as llm_service
+import backend.sql_access as sql_access
 from backend.config import DB_PATH, CHROMA_DIR, CHROMA_COLLECTION, EMBED_MODEL
 from backend.rag import _get_embedder, _get_collection, VALID_ROLES
 
@@ -41,15 +42,25 @@ _FORBIDDEN_SQL = ["drop", "delete", "update", "insert", "alter", "truncate", "cr
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def _get_db():
-    return sqlite3.connect(DB_PATH)
+    return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
 
 
-def _get_schema() -> tuple[list[str], str]:
+def _get_schema(role: str = "admin", usn: str | None = None) -> tuple[list[str], str]:
     """Return (table_names, schema_text) with sample rows and distinct categorical values."""
     conn = _get_db()
+    sample_conn = None
+    allowed_tables = None
     try:
-        return llm_service.build_schema_context(conn)
+        if role == "student":
+            allowed_tables = sql_access._tables_with_usn(conn) + list(sql_access.STUDENT_PUBLIC_TABLES)
+            try:
+                sample_conn = sql_access.open_for_role("student", usn)
+            except PermissionError:
+                return [], ""
+        return llm_service.build_schema_context(conn, allowed_tables=allowed_tables, sample_conn=sample_conn)
     finally:
+        if sample_conn is not None:
+            sample_conn.close()
         conn.close()
 
 
@@ -187,7 +198,10 @@ def run_sql(
 
     role_note = ""
     if role == "student":
-        role_note = (
+        if not usn or not sql_access.USN_RE.match(usn):
+            return {"sql": None, "result": [], "columns": [], "row_count": 0,
+                    "error": "No student record is linked to this account."}
+        role_note = (  # hint only, NOT a security control
             "IMPORTANT: This query is for a student — only return aggregate or summary data, "
             "never return a full list of all students' private records.\n"
         )
@@ -258,8 +272,12 @@ def run_sql(
 
     conn = _get_db()
     sql = llm_service.repair_sql_column_names(sql, conn)
+    conn.close()
     try:
-        df = pd.read_sql_query(sql, conn)
+        cols, rows = sql_access.execute_readonly_sql(sql, role, usn)
+        df = pd.DataFrame(rows, columns=cols)
+    except PermissionError as e:
+        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e)}
     except Exception as e:
         err_msg = str(e)
         # Auto-recovery for truncated multi-course queries
@@ -279,16 +297,15 @@ def run_sql(
                     f") a ON s.usn = a.usn WHERE s.usn = '{usn_m.group(0)}';"
                 )
                 try:
-                    df = pd.read_sql_query(recovered_sql, conn)
+                    cols, rows = sql_access.execute_readonly_sql(recovered_sql, role, usn)
+                    df = pd.DataFrame(rows, columns=cols)
                     sql = recovered_sql
                     err_msg = None
                 except Exception:
                     pass
         if err_msg:
-            conn.close()
             return {"sql": sql, "result": [], "columns": [], "row_count": 0,
                     "error": f"SQL execution failed: {err_msg}"}
-    conn.close()
 
     clean_df = df.astype(object).where(pd.notnull(df), None)
     return {
@@ -703,7 +720,7 @@ def ask(
     if role not in VALID_ROLES:
         raise ValueError(f"Invalid role '{role}'. Must be one of {VALID_ROLES}.")
 
-    tables, schema = _get_schema()
+    tables, schema = _get_schema(role=role, usn=usn)
 
     # ── 1. Route classification ───────────────────────────────────────────────
     rag_query = llm_service.contextualize_search_query(question, history, model=model)

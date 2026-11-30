@@ -121,6 +121,10 @@ def startup():
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def get_db():
+    return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+
+
+def _get_rw_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     return sqlite3.connect(DB_PATH)
 
@@ -334,7 +338,7 @@ async def upload_file(file: UploadFile = File(...), authorization: Optional[str]
     if ext == ".sql":
         try:
             sql_text = raw_bytes.decode("utf-8", errors="ignore")
-            conn = get_db()
+            conn = _get_rw_db()
             conn.executescript(sql_text)
             conn.commit()
             conn.close()
@@ -396,7 +400,7 @@ async def upload_file(file: UploadFile = File(...), authorization: Optional[str]
                 errors="coerce",
             )
 
-    conn = get_db()
+    conn = _get_rw_db()
     # Explicitly drop existing table before recreating to ensure clean indexing and schema
     conn.execute(f'DROP TABLE IF EXISTS "{table_name}";')
     df.to_sql(table_name, conn, if_exists="replace", index=False)
@@ -525,41 +529,25 @@ def ask_sql(req: AskRequest, authorization: Optional[str] = Header(default=None)
         }
 
     # Python executes — NOT the LLM
+    import backend.sql_access as sql_access
     conn = get_db()
     generated_sql = llm_service.repair_sql_column_names(generated_sql, conn)
-    try:
-        result_df = pd.read_sql_query(generated_sql, conn)
-    except Exception as e:
-        err_msg = str(e)
-        if ("incomplete input" in err_msg or "syntax error" in err_msg) and any(
-            w in req.prompt.lower() for w in ("each course", "every course", "all courses", "across courses", "all 5")
-        ):
-            usn_m = re.search(r"1RV\d{2}[A-Z]{2}\d{3}", req.prompt.upper())
-            if usn_m:
-                recovered_sql = (
-                    "SELECT s.usn, s.student_name, s.current_cgpa, a.course_name, a.attendance__ "
-                    "FROM students_all_200 s JOIN ("
-                    "SELECT usn, course_name, attendance__ FROM attendance_ci234ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs233ai UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs235at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_cs236at UNION ALL "
-                    "SELECT usn, course_name, attendance__ FROM attendance_ma231tf"
-                    f") a ON s.usn = a.usn WHERE s.usn = '{usn_m.group(0)}';"
-                )
-                try:
-                    result_df = pd.read_sql_query(recovered_sql, conn)
-                    generated_sql = recovered_sql
-                    err_msg = None
-                except Exception:
-                    pass
-        if err_msg:
-            conn.close()
-            return {
-                "error": f"SQL execution failed: {err_msg}",
-                "generated_sql": generated_sql,
-                "result": [],
-            }
     conn.close()
+    try:
+        cols, rows = sql_access.execute_readonly_sql(
+            generated_sql,
+            effective_role,
+            (user or {}).get("usn"),
+        )
+        result_df = pd.DataFrame(rows, columns=cols)
+    except PermissionError as e:
+        return {"error": str(e), "generated_sql": None, "result": []}
+    except Exception as e:
+        return {
+            "error": f"SQL execution failed: {e}",
+            "generated_sql": generated_sql,
+            "result": [],
+        }
 
     clean_df = result_df.astype(object).where(pd.notnull(result_df), None)
     return {
@@ -591,7 +579,7 @@ def delete_table(table_name: str, authorization: Optional[str] = Header(default=
     if table_name not in list_tables():
         raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found.")
     safe_name = re.sub(r"[^a-z0-9_]", "", table_name)
-    conn = get_db()
+    conn = _get_rw_db()
     conn.execute(f'DROP TABLE IF EXISTS "{safe_name}";')
     conn.commit()
     conn.close()
