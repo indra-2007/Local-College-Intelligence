@@ -113,7 +113,7 @@ def fact_in_text(fact: str, text: str) -> bool:
     t = normalize_text(text).replace("–", "-")
     if not f:
         return False
-    return bool(re.search(rf"(?<![\d.]){re.escape(f)}(?![\d.])", t))
+    return bool(re.search(rf"(?<![\d.]){re.escape(f)}(?!(?:\d|\.\d))", t))
 
 
 def write_csv_and_md(
