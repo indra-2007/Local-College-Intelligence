@@ -1,8 +1,8 @@
 {
   "counts": {
     "routing_miss": 0,
-    "sql_error": 6,
-    "retrieval_miss": 11,
+    "sql_error": 0,
+    "retrieval_miss": 12,
     "synthesis_miss": 3
   },
   "cases": [
@@ -14,9 +14,9 @@
     },
     {
       "stage": "P1_ragas",
-      "qid": "RAG-04",
+      "qid": "RAG-03",
       "type": "retrieval_miss",
-      "detail": "recall=0.5"
+      "detail": "recall=0.8333"
     },
     {
       "stage": "P1_ragas",
@@ -27,8 +27,8 @@
     {
       "stage": "P1_ragas",
       "qid": "HYB-H2",
-      "type": "sql_error",
-      "detail": "SQL execution failed: Execution failed on sql 'SELECT COUNT(*) AS students_below_24, \n       (SELECT grading_policy FROM handbook_academic_assessment WHERE score_range = 'Below 24') AS grading_policy\nFROM cie_marks_200_students\nWHERE q1_score__max_5_ + q2_score__max_5_ + q3_score__max_5_ + q4_score__max_5_ + q5_score__max_10_ + q6_score__max_10_ + q7_score__max_10_ + q8_score__max_10_ < 24': no such table: handbook_academic_assessment"
+      "type": "retrieval_miss",
+      "detail": "recall=0.75"
     },
     {
       "stage": "P1_ragas",
@@ -44,12 +44,6 @@
     },
     {
       "stage": "P1_ragas",
-      "qid": "RAG-04",
-      "type": "retrieval_miss",
-      "detail": "recall=0.5"
-    },
-    {
-      "stage": "P1_ragas",
       "qid": "HYB-H1",
       "type": "synthesis_miss",
       "detail": "expected_facts missing in answer"
@@ -57,8 +51,8 @@
     {
       "stage": "P1_ragas",
       "qid": "HYB-H2",
-      "type": "sql_error",
-      "detail": "SQL execution failed: Execution failed on sql 'SELECT COUNT(*) AS students_below_24, \n       (SELECT grading_policy FROM handbook_academic_assessment WHERE score_range = 'Below 24') AS grading_policy\nFROM cie_marks_200_students\nWHERE q1_score__max_5_ + q2_score__max_5_ + q3_score__max_5_ + q4_score__max_5_ + q5_score__max_10_ + q6_score__max_10_ + q7_score__max_10_ + q8_score__max_10_ < 24': no such table: handbook_academic_assessment"
+      "type": "retrieval_miss",
+      "detail": "recall=0.75"
     },
     {
       "stage": "P1_ragas",
@@ -74,12 +68,6 @@
     },
     {
       "stage": "P1_ragas",
-      "qid": "RAG-04",
-      "type": "retrieval_miss",
-      "detail": "recall=0.5"
-    },
-    {
-      "stage": "P1_ragas",
       "qid": "HYB-H1",
       "type": "synthesis_miss",
       "detail": "expected_facts missing in answer"
@@ -87,26 +75,8 @@
     {
       "stage": "P1_ragas",
       "qid": "HYB-H2",
-      "type": "sql_error",
-      "detail": "SQL execution failed: Execution failed on sql 'SELECT COUNT(*) AS students_below_24, \n       (SELECT grading_policy FROM handbook_academic_assessment WHERE score_range = 'Below 24') AS grading_policy\nFROM cie_marks_200_students\nWHERE q1_score__max_5_ + q2_score__max_5_ + q3_score__max_5_ + q4_score__max_5_ + q5_score__max_10_ + q6_score__max_10_ + q7_score__max_10_ + q8_score__max_10_ < 24': no such table: handbook_academic_assessment"
-    },
-    {
-      "stage": "P2_sql",
-      "qid": "SQL-H3",
-      "type": "sql_error",
-      "detail": "execution mismatch"
-    },
-    {
-      "stage": "P2_sql",
-      "qid": "SQL-H3",
-      "type": "sql_error",
-      "detail": "execution mismatch"
-    },
-    {
-      "stage": "P2_sql",
-      "qid": "SQL-H3",
-      "type": "sql_error",
-      "detail": "execution mismatch"
+      "type": "retrieval_miss",
+      "detail": "recall=0.75"
     },
     {
       "stage": "P4_multiturn",
