@@ -252,35 +252,44 @@ def run_sql(
         "SQL:"
     )
 
+    t_gen0 = time.perf_counter()
     try:
         result = llm_service.generate(
             prompt=prompt,
             model=model,
             temperature=0.0,
+            seed=42,
             num_predict=450,
             num_ctx=4096,
         )
     except RuntimeError as e:
-        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e)}
+        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e),
+                "sql_generation_ms": round((time.perf_counter() - t_gen0) * 1000.0, 2), "sql_execution_ms": 0.0}
+    sql_gen_ms = round((time.perf_counter() - t_gen0) * 1000.0, 2)
 
     raw_sql = result.get("response", "").strip()
     sql = _extract_sql(raw_sql)
 
     if not _is_safe_sql(sql):
         return {"sql": sql, "result": [], "columns": [], "row_count": 0,
-                "error": "Generated SQL contains forbidden operations. Rejected."}
+                "error": "Generated SQL contains forbidden operations. Rejected.",
+                "sql_generation_ms": sql_gen_ms, "sql_execution_ms": 0.0}
 
     conn = _get_db()
     sql = llm_service.repair_sql_column_names(sql, conn)
     conn.close()
+    t_exec0 = time.perf_counter()
     try:
         cols, rows = sql_access.execute_readonly_sql(sql, role, usn)
         df = pd.DataFrame(rows, columns=cols)
     except PermissionError as e:
-        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e)}
+        return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e),
+                "sql_generation_ms": sql_gen_ms, "sql_execution_ms": round((time.perf_counter() - t_exec0) * 1000.0, 2)}
     except Exception as e:
         return {"sql": sql, "result": [], "columns": [], "row_count": 0,
-                "error": f"SQL execution failed: {e}"}
+                "error": f"SQL execution failed: {e}",
+                "sql_generation_ms": sql_gen_ms, "sql_execution_ms": round((time.perf_counter() - t_exec0) * 1000.0, 2)}
+    sql_exec_ms = round((time.perf_counter() - t_exec0) * 1000.0, 2)
 
     clean_df = df.astype(object).where(pd.notnull(df), None)
     return {
@@ -289,6 +298,8 @@ def run_sql(
         "columns": list(df.columns),
         "row_count": len(df),
         "error": None,
+        "sql_generation_ms": sql_gen_ms,
+        "sql_execution_ms": sql_exec_ms,
     }
 
 
@@ -379,7 +390,8 @@ def synthesize(
     rag_data: dict | None,
     model: str | None = None,
     history: list[dict] | None = None,
-) -> str:
+    return_timings: bool = False,
+) -> str | tuple[str, float, float]:
     """
     Build a grounded synthesis prompt fusing SQL rows + RAG chunks and call the LLM.
     """
@@ -456,18 +468,31 @@ def synthesize(
         "Answer:"
     )
 
+    t_s0 = time.perf_counter()
+    t_first = None
+    chunks_out: list[str] = []
     try:
-        result = llm_service.generate(
+        for b in llm_service.stream_chat(
             prompt=prompt,
             model=model,
-            temperature=0.1,
+            temperature=0.0,
+            seed=42,
             num_predict=320,
             num_ctx=3072,
-        )
+        ):
+            if t_first is None:
+                t_first = time.perf_counter()
+            chunks_out.append(b.decode("utf-8", errors="ignore"))
     except RuntimeError as e:
-        return f"[LLM error: {e}]"
+        err = f"[LLM error: {e}]"
+        tot = round((time.perf_counter() - t_s0) * 1000.0, 2)
+        return (err, tot, tot) if return_timings else err
 
-    return result.get("response", "").strip() or "I could not find this in the available data."
+    t_s1 = time.perf_counter()
+    tot_ms = round((t_s1 - t_s0) * 1000.0, 2)
+    ttft_ms = round(((t_first - t_s0) * 1000.0) if t_first else tot_ms, 2)
+    ans = "".join(chunks_out).strip() or "I could not find this in the available data."
+    return (ans, ttft_ms, tot_ms) if return_timings else ans
 
 
 # ─── External AI Handoff Classifier ──────────────────────────────────────────
@@ -698,15 +723,20 @@ def ask(
     tables, schema = _get_schema(role=role, usn=usn)
 
     # ── 1. Route classification ───────────────────────────────────────────────
+    t_r0 = time.perf_counter()
     rag_query = llm_service.contextualize_search_query(question, history, model=model)
     route = route_query(rag_query if history else question, tables, model, history=history)
+    route_ms = round((time.perf_counter() - t_r0) * 1000.0, 2)
 
     # ── 2. Run sub-tasks (SQL and/or RAG; parallel when HYBRID) ──────────────
     sql_data: dict | None = None
     rag_data: dict | None = None
+    vector_search_ms = 0.0
 
     if route == HYBRID:
+        t_v0 = time.perf_counter()
         rag_data = run_rag(rag_query, role)
+        vector_search_ms = round((time.perf_counter() - t_v0) * 1000.0, 2)
         doc_hint = "\n".join(
             f"[{src}]: {text[:350]}"
             for text, src, _, _ in (rag_data.get("chunks") or [])[:3]
@@ -715,12 +745,24 @@ def ask(
     elif route == SQL_ONLY:
         sql_data = run_sql(question, role, tables, schema, model, history, usn=usn)
     elif route == RAG_ONLY:
+        t_v0 = time.perf_counter()
         rag_data = run_rag(rag_query, role)
+        vector_search_ms = round((time.perf_counter() - t_v0) * 1000.0, 2)
 
     # ── 3. Synthesize final answer ────────────────────────────────────────────
-    answer = synthesize(question, role, route, sql_data, rag_data, model, history=history)
+    answer, synth_ttft_ms, synth_total_ms = synthesize(
+        question, role, route, sql_data, rag_data, model, history=history, return_timings=True
+    )
 
     time_taken_ms = round((time.time() - t0) * 1000)
+    timings = {
+        "route_ms": route_ms,
+        "vector_search_ms": vector_search_ms,
+        "sql_generation_ms": float((sql_data or {}).get("sql_generation_ms", 0.0)),
+        "sql_execution_ms": float((sql_data or {}).get("sql_execution_ms", 0.0)),
+        "synthesis_ttft_ms": synth_ttft_ms,
+        "synthesis_total_ms": synth_total_ms,
+    }
 
     handoff = _classify_handoff(question, route, sql_data, rag_data, role, answer)
 
@@ -734,5 +776,6 @@ def ask(
         "sql_error":        sql_data.get("error") if sql_data else None,
         "doc_sources":      rag_data.get("sources", []) if rag_data else [],
         "time_taken_ms":    time_taken_ms,
+        "timings":          timings,
         "external_handoff": handoff,
     }
