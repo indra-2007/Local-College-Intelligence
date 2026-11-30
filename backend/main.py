@@ -150,22 +150,15 @@ def get_schema():
 
 
 def is_safe_sql(sql: str) -> bool:
-    """Block destructive SQL — LLM output is never trusted for writes."""
-    forbidden = ["drop", "delete", "update", "insert", "alter", "truncate", "create", "attach"]
-    return not any(word in sql.lower() for word in forbidden)
+    """Block destructive SQL — delegates to hybrid._is_safe_sql."""
+    from backend.hybrid import _is_safe_sql
+    return _is_safe_sql(sql)
 
 
 def extract_sql(raw: str) -> str:
     """Strip markdown fences and explanatory text, return just the SQL."""
-    # Try ```sql ... ``` block first
-    match = re.search(r"```(?:sql)?\s*(SELECT.*?)```", raw, re.IGNORECASE | re.DOTALL)
-    if match:
-        return match.group(1).strip().rstrip(";]").strip()
-    # Fall back: grab everything from first SELECT to end of string
-    match = re.search(r"(SELECT\b.*)", raw, re.IGNORECASE | re.DOTALL)
-    if match:
-        return match.group(1).strip().rstrip(";]").strip()
-    return raw.strip().rstrip(";]").strip()
+    from backend.hybrid import _extract_sql
+    return _extract_sql(raw)
 
 
 # ─── Model Management Routes ──────────────────────────────────────────────────

@@ -35,8 +35,23 @@ SQL_ONLY = "SQL_ONLY"
 RAG_ONLY = "RAG_ONLY"
 HYBRID   = "HYBRID"
 
-# SQL safety gate
-_FORBIDDEN_SQL = ["drop", "delete", "update", "insert", "alter", "truncate", "create", "attach"]
+# SQL safety gate (cheap pre-filter; real enforcement is backend/sql_access.py)
+_FORBIDDEN_SQL_RE = re.compile(
+    r"\b(drop|delete|update|insert|replace|alter|truncate|create|attach|detach|pragma|vacuum|load_extension)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_sql_literals_and_comments(sql: str) -> str:
+    no_comments = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
+    return re.sub(r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"", "''", no_comments)
+
+
+def _is_safe_sql(sql: str) -> bool:
+    cleaned = _strip_sql_literals_and_comments(sql).strip()
+    if not re.match(r"^(SELECT|WITH)\b", cleaned, re.IGNORECASE):
+        return False
+    return not bool(_FORBIDDEN_SQL_RE.search(cleaned))
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -64,15 +79,11 @@ def _get_schema(role: str = "admin", usn: str | None = None) -> tuple[list[str],
         conn.close()
 
 
-def _is_safe_sql(sql: str) -> bool:
-    return not any(word in sql.lower() for word in _FORBIDDEN_SQL)
-
-
 def _extract_sql(raw: str) -> str:
-    match = re.search(r"```(?:sql)?\s*(SELECT.*?)```", raw, re.IGNORECASE | re.DOTALL)
+    match = re.search(r"```(?:sql)?\s*((?:SELECT|WITH)\b.*?)```", raw, re.IGNORECASE | re.DOTALL)
     if match:
         return match.group(1).strip().rstrip(";]").strip()
-    match = re.search(r"(SELECT\b.*)", raw, re.IGNORECASE | re.DOTALL)
+    match = re.search(r"((?:SELECT|WITH)\b.*)", raw, re.IGNORECASE | re.DOTALL)
     if match:
         return match.group(1).strip().rstrip(";]").strip()
     return raw.strip().rstrip(";]").strip()
@@ -266,9 +277,6 @@ def run_sql(
     if not _is_safe_sql(sql):
         return {"sql": sql, "result": [], "columns": [], "row_count": 0,
                 "error": "Generated SQL contains forbidden operations. Rejected."}
-    if not sql.upper().startswith("SELECT"):
-        return {"sql": sql, "result": [], "columns": [], "row_count": 0,
-                "error": "LLM did not produce a SELECT statement."}
 
     conn = _get_db()
     sql = llm_service.repair_sql_column_names(sql, conn)
