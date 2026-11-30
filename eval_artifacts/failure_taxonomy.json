@@ -1,100 +1,194 @@
 {
-  "counts": {
+  "counts_distinct_qids": {
     "routing_miss": 0,
-    "sql_error": 0,
-    "retrieval_miss": 12,
-    "synthesis_miss": 3
+    "sql_error": 7,
+    "retrieval_miss": 0,
+    "synthesis_miss": 16
   },
   "cases": [
     {
-      "stage": "P1_ragas",
       "qid": "RAG-01",
-      "type": "retrieval_miss",
-      "detail": "recall=0.75"
-    },
-    {
-      "stage": "P1_ragas",
-      "qid": "RAG-03",
-      "type": "retrieval_miss",
-      "detail": "recall=0.8333"
-    },
-    {
-      "stage": "P1_ragas",
-      "qid": "HYB-H1",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
       "type": "synthesis_miss",
-      "detail": "expected_facts missing in answer"
+      "detail": "excerpt=The minimum attendance required to appear for SEE is 85%. The Principal may condone up to 10 percentage points for documented serious medica"
     },
     {
-      "stage": "P1_ragas",
-      "qid": "HYB-H2",
-      "type": "retrieval_miss",
-      "detail": "recall=0.75"
-    },
-    {
-      "stage": "P1_ragas",
-      "qid": "RAG-01",
-      "type": "retrieval_miss",
-      "detail": "recall=0.75"
-    },
-    {
-      "stage": "P1_ragas",
-      "qid": "RAG-03",
-      "type": "retrieval_miss",
-      "detail": "recall=0.8333"
-    },
-    {
-      "stage": "P1_ragas",
-      "qid": "HYB-H1",
+      "qid": "RAG-02",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
       "type": "synthesis_miss",
-      "detail": "expected_facts missing in answer"
+      "detail": "excerpt=The average placement salary for B.E. CSE in 2025-26 is 20.32 LPA, and the maximum salary is 67 LPA."
     },
     {
-      "stage": "P1_ragas",
-      "qid": "HYB-H2",
-      "type": "retrieval_miss",
-      "detail": "recall=0.75"
-    },
-    {
-      "stage": "P1_ragas",
-      "qid": "RAG-01",
-      "type": "retrieval_miss",
-      "detail": "recall=0.75"
-    },
-    {
-      "stage": "P1_ragas",
       "qid": "RAG-03",
-      "type": "retrieval_miss",
-      "detail": "recall=0.8333"
-    },
-    {
-      "stage": "P1_ragas",
-      "qid": "HYB-H1",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
       "type": "synthesis_miss",
-      "detail": "expected_facts missing in answer"
+      "detail": "excerpt=For Semester III Experiential Learning, the permitted team size is 4–5 students, and the CS cluster composition must include students from a"
     },
     {
-      "stage": "P1_ragas",
+      "qid": "RAG-04",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "excerpt=To determine the total credits in Semester III of the CSE AIML 2025 scheme, I will refer to the relevant document.\n\nFrom the \"CSE AIML semes"
+    },
+    {
+      "qid": "RAG-H3",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "excerpt=The course code for Applied Design Thinking Lab in the timetable is CS238DL, while in the CSE AIML scheme, it is CI238DL. Both codes carry 1"
+    },
+    {
+      "qid": "SQL-04",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "excerpt=The average Total CIE Marks for the AIML branch is 80.28."
+    },
+    {
+      "qid": "HYB-01",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "excerpt=- **CGPA**: Mahima Varma's CGPA is 8.47.\n- **Attendance**: She attended the course \"Design Principles of Cyber Physical Systems\" with 86% at"
+    },
+    {
+      "qid": "HYB-02",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "excerpt=I could not find this in the available data."
+    },
+    {
+      "qid": "HYB-04",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "excerpt=There are 13 female attendance records across all 5 courses that are below the 75% mandatory threshold to appear for SEE."
+    },
+    {
+      "qid": "HYB-H1",
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "sql_error",
+      "detail": "SQL execution failed: no such column: s.status"
+    },
+    {
       "qid": "HYB-H2",
-      "type": "retrieval_miss",
-      "detail": "recall=0.75"
+      "stage": "P1_ragas_custom",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "excerpt=200 students scored below 24 out of 60 in their Q1-Q8 quiz/test component in CIE. According to the grading policy in [handbook_academic_asse"
     },
     {
-      "stage": "P4_multiturn",
+      "qid": "SQL-J1",
+      "stage": "P2_sql",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "sql_error",
+      "detail": "strict execution mismatch"
+    },
+    {
+      "qid": "SQL-H1",
+      "stage": "P2_sql",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "sql_error",
+      "detail": "strict execution mismatch"
+    },
+    {
+      "qid": "HO-09",
+      "stage": "P2_sql_heldout",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "sql_error",
+      "detail": "strict execution mismatch"
+    },
+    {
+      "qid": "HO-11",
+      "stage": "P2_sql_heldout",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "sql_error",
+      "detail": "strict execution mismatch"
+    },
+    {
+      "qid": "HO-18",
+      "stage": "P2_sql_heldout",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "sql_error",
+      "detail": "strict execution mismatch"
+    },
+    {
+      "qid": "HO-24",
+      "stage": "P2_sql_heldout",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "sql_error",
+      "detail": "strict execution mismatch"
+    },
+    {
       "qid": "MT-03",
-      "type": "retrieval_miss",
+      "stage": "P4_multiturn",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "rewritten='What is Bharath Rao's current CGPA?'"
+    },
+    {
+      "qid": "MT-06",
+      "stage": "P4_multiturn",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
       "detail": "rewritten='What topics are covered in Quantum Computing Essentials?'"
     },
     {
+      "qid": "MT-07",
       "stage": "P4_multiturn",
-      "qid": "MT-03",
-      "type": "retrieval_miss",
-      "detail": "rewritten='What topics are covered in Quantum Computing Essentials?'"
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "rewritten='What topics are covered in Operating Systems?'"
     },
     {
+      "qid": "MT-08",
       "stage": "P4_multiturn",
-      "qid": "MT-03",
-      "type": "retrieval_miss",
-      "detail": "rewritten='What topics are covered in Quantum Computing Essentials?'"
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "rewritten='What is the average CGPA of the AIML hostellers?'"
+    },
+    {
+      "qid": "MT-09",
+      "stage": "P4_multiturn",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "rewritten='How many AIML students scored above 85 total marks in CIE?'"
+    },
+    {
+      "qid": "MT-12",
+      "stage": "P4_multiturn",
+      "runs_total": 3,
+      "runs_failed": 3,
+      "type": "synthesis_miss",
+      "detail": "rewritten='How many total credits are in Semester III of the CSE AIML 2025 scheme?'"
     }
   ]
 }

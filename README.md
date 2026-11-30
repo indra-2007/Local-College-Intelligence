@@ -1,6 +1,6 @@
 # C-GPT — Local College Intelligence
 
-> **Privacy-first, air-gapped institutional AI for RVCE.**
+> **Privacy-first, local-first institutional AI for RVCE (zero external AI/cloud API calls; an encrypted ngrok tunnel was active during benchmarking and relays traffic through ngrok's servers).**
 > No internet. No external API keys. No data leaves your network.
 
 ---

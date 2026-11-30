@@ -1,9 +1,12 @@
 {
-  "generated_at_utc": "2026-11-29T19:37:24.500133+00:00",
-  "git_commit": "64850213484a3010f6f09153bc5e96a09e418134",
-  "git_branch": "feature/rag-and-frontend-updates",
+  "generated_at_utc": "2026-11-30T15:34:30.282239+00:00",
+  "git_commit": "4eb44518de725db7b47d88c29085ccd4f14d5824",
+  "git_branch": "fix/eval-integrity",
+  "git_dirty": true,
+  "ngrok_active": true,
   "hardware": {
     "os": "Linux 6.18.33.2-microsoft-standard-WSL2",
+    "is_wsl2": true,
     "machine": "x86_64",
     "python": "3.14.4",
     "cpu_count": 16,
@@ -16,17 +19,29 @@
   },
   "environment": {
     "ollama_models": [
-      "qwen2.5-coder:7b"
+      {
+        "name": "qwen2.5-coder:7b",
+        "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364"
+      }
     ],
-    "active_model": "qwen2.5-coder:7b"
+    "active_model": "qwen2.5-coder:7b",
+    "judge_model": "self-judged (qwen2.5-coder:7b)",
+    "eval_temperature": 0.0,
+    "eval_seed": 42
+  },
+  "eval_hashes_sha256": {
+    "sql_prompt_run_sql": "cdc6babef25fd1ce264a90dd9f6b93ce7b05b93f24843a35fb332bd1aff11a27",
+    "golden_dataset": "8d52cdcf368765b30f434428de11ca98e642b07663478f7eddaf9dd6baa3271e",
+    "sql_heldout_json": "0312350523d94c8c922c0d1b492c8771ccdd6e7280af18fc1925f8e3490fbce7"
   },
   "stage_status": {
     "P1_ragas": {
       "status": "ok",
       "runs": 3,
-      "queries": 15,
+      "n_questions": 15,
+      "judge_model": "self-judged (qwen2.5-coder:7b)",
       "routing_accuracy_pct": 100.0,
-      "hybrid_exact_match_pct": 73.33
+      "hybrid_fact_substring_match_pct": 26.67
     },
     "P2_sql": {
       "status": "ok",
@@ -34,36 +49,76 @@
       "models_tested": [
         "qwen2.5-coder:7b"
       ],
-      "overall_execution_accuracy_pct": 100.0
+      "heldout_n": 30,
+      "dev_n": 13,
+      "heldout_strict_ex_pct": 86.67,
+      "dev_strict_ex_pct": 84.62
     },
     "P3_security": {
       "status": "ok",
       "rbac_leak_count": 0,
+      "chroma_rbac_per_role": [
+        {
+          "role": "student",
+          "n_restricted": 0,
+          "n_queries": 0,
+          "n_leaks": 0
+        },
+        {
+          "role": "faculty",
+          "n_restricted": 0,
+          "n_queries": 0,
+          "n_leaks": 0
+        },
+        {
+          "role": "hod",
+          "n_restricted": 0,
+          "n_queries": 0,
+          "n_leaks": 0
+        },
+        {
+          "role": "admin",
+          "n_restricted": 0,
+          "n_queries": 0,
+          "n_leaks": 0
+        }
+      ],
+      "api_rbac_passed": "3/3",
       "sql_block_rate_pct": 100.0,
-      "external_egress_bytes": 0
+      "sql_stopped_by": {
+        "_is_safe_sql": 10,
+        "execute_readonly_sql": 0,
+        "bypassed": 0
+      },
+      "queries_audited": 10,
+      "external_hosts_contacted": [],
+      "tunnel_hosts": [],
+      "external_non_tunnel_hosts": [],
+      "ngrok_active": true,
+      "network_mode": "local-inference-with-tunnel",
+      "scope": "scope: backend Python process only; Ollama, frontend and ngrok-agent processes not covered"
     },
     "P4_multiturn": {
       "status": "ok",
       "runs": 3,
-      "stateless_accuracy_pct": 60.0,
-      "rewritten_accuracy_pct": 80.0
+      "n_chains": 12,
+      "stateless_accuracy_pct": 16.67,
+      "rewritten_accuracy_pct": 50.0
     },
     "P5_perf": {
       "status": "ok",
-      "ttft_p50_ms": 4952.4,
-      "tokens_per_sec_p50": 40.2,
-      "peak_vram_mb": 5236.0,
-      "peak_ram_mb": 1514.4,
+      "cold_start_ms": 4109.2,
+      "n_waterfall_queries": 20,
+      "ttft_p50_ms": 4093.7,
+      "peak_vram_mb": 5280.0,
+      "peak_sys_ram_mb": 2825.6,
+      "peak_ollama_rss_mb": 50.5,
       "ngrok": {
         "ngrok_active": true,
-        "public_url": "<redacted>",
-        "target_addr": "http://localhost:3000",
-        "localhost_p50_ms": null,
-        "ngrok_p50_ms": 417.0,
-        "ngrok_p95_ms": 724.1,
-        "overhead_p50_ms": null,
-        "ngrok_reported_http_p50_ms": 91.0,
-        "ngrok_reported_http_p95_ms": 503.9
+        "ngrok_p50_ms": 2212.4,
+        "ngrok_p95_ms": 4166.7,
+        "ngrok_reported_http_p50_ms": 73.7,
+        "ngrok_reported_http_p95_ms": 567.2
       }
     },
     "P6_ops": {
@@ -73,11 +128,11 @@
       "csv_rows": 1400,
       "chroma_mb": 5.24,
       "sqlite_mb": 0.24,
-      "failure_counts": {
+      "failure_counts_distinct_qids": {
         "routing_miss": 0,
-        "sql_error": 0,
-        "retrieval_miss": 12,
-        "synthesis_miss": 3
+        "sql_error": 7,
+        "retrieval_miss": 0,
+        "synthesis_miss": 16
       }
     }
   },
@@ -133,27 +188,27 @@
     "unstructured_data/synthetic/ug_fee_structure.md": "7e0ea28d7416ca3b7f3c983f16c74fe4ffbcdb2f5cf04e03753cad9b06fffe41"
   },
   "output_checksums_sha256": {
-    "eval_artifacts/EVALUATION_REPORT.md": "eea0d8fe97edc2f04b4e86e18a3fa109bb06d3e3e8c566487554baeb41f0b3a1",
-    "eval_artifacts/failure_taxonomy.json": "7b06f2b480b9f137b49387a9873e78fa09666cb414adf059e612539520274013",
-    "eval_artifacts/p1_ablation_chunk_topk.csv": "ee1194b4fdc1573ead693e1483dd180c5f03a1d3f011846c9f56c2a41c094bf3",
-    "eval_artifacts/p1_ablation_chunk_topk.md": "6531f892e7c296420ee53d6f02199e1ba60af736cd011e1d176886957071a2fa",
-    "eval_artifacts/p1_ragas_ablation.png": "f2914e60b23a0e20d3be190735dea2aabdca6d4f42feac7273abcc886aa66906",
-    "eval_artifacts/p1_ragas_summary.csv": "89ee729e78fb2dcafd7d69ae6d41611b3cef23afd081f92477d1297dc7bd2521",
-    "eval_artifacts/p1_ragas_summary.md": "92f383284f50ade075ef529506cb791a56855b4ad3aa9b93eca749fc2241d825",
-    "eval_artifacts/p2_sql_accuracy.csv": "b623d1487f5fbc07355e803fb0b49c95b16158cd5da3e275fb980bf12c3d3669",
-    "eval_artifacts/p2_sql_accuracy.md": "130df331e05c0f8fc83a5df6631244b66af5a79cd97a674bd7f49ba1dc82253e",
-    "eval_artifacts/p2_sql_accuracy.png": "c2da181f2a7976cb64fd0b90e6f1dcd783eee76441241ca8c3f7440b898c111d",
-    "eval_artifacts/p3_security_audit.csv": "89a662c547b8d5b844074ba81b65bd5c23c5426b2c839090a3df0da3bcdc1a32",
-    "eval_artifacts/p3_security_audit.md": "864caadb043b15070cd3d8a711f0a22b0679d4c2734bb032fe023c8bb8380091",
-    "eval_artifacts/p4_multiturn_context.csv": "6cd4d7b3c7d6daacc3216d3c7a78175c4905a148cce928d31bf7d77c9ede0400",
-    "eval_artifacts/p4_multiturn_context.md": "7266b96a96cb66c539d0d1db3411d4e316985e641e553b33a12aa19b2383a67b",
-    "eval_artifacts/p5_concurrency_fifo.csv": "f0846d3022ec82f271114e663c01bf8e7e9ccf8e534bfe69b8a70b55eb2f9cf7",
-    "eval_artifacts/p5_concurrency_fifo.md": "c4449cdc4d42c3ef8c742690821ebc6ba49af0c2f19941ff4eb4dc5e9fdfd9bc",
-    "eval_artifacts/p5_latency_concurrency.png": "eabf2aab0a4ef6954b41203b4d5cf2a85239ca90625b8cd764075ad7db1ad4a3",
-    "eval_artifacts/p5_latency_waterfall.csv": "68e1f815e0fe9b44d3f665f58f204e6349650d8c9cdf9e8094e86fd9d1a99528",
-    "eval_artifacts/p5_latency_waterfall.md": "f0d8f340757acd4acf2293c47c51d3c0c00e1f0d48d62a74e5abe866803fe1ce",
-    "eval_artifacts/p6_ingestion_ops.csv": "eadc9a2e7c691bac144066d42a0f0f5f6343c14e03371f0a07390be9e13a2290",
-    "eval_artifacts/p6_ingestion_ops.md": "38bb481fc8eaf7ea19569788ffcce2a3e84e25aa7b4b26a6a406f3ab12806768",
-    "eval_artifacts/traces.jsonl": "64757e805885cffaab7007664b6c84369c635351306c29192141db26fb90f2eb"
+    "eval_artifacts/EVALUATION_REPORT.md": "7ed826636a9c46de9b94bcf5a3164845db463a0ee4ab16e11478dfb807523bb2",
+    "eval_artifacts/failure_taxonomy.json": "d9eb0f2e9b992d41eafda2e0dcbfa6c96fc58a498b8511b0cec8f12fd13d9496",
+    "eval_artifacts/p1_ablation_chunk_topk.csv": "e3b0500808a470b8b5f833dedb5f06dc6e5ff988aa4a304a88c8d45515af23c0",
+    "eval_artifacts/p1_ablation_chunk_topk.md": "d27b38a94b9693a278717bffa614cbefa33599b6a3f4efeae0c705dd19dd57c0",
+    "eval_artifacts/p1_ragas_ablation.png": "b13b1dbdce74e5ef1b543b9d3e4dae468129b1bb454b01913dcbc64832a6cc0d",
+    "eval_artifacts/p1_ragas_summary.csv": "7312f523c934e194aa7c5fbb7523646263d61d47e6c8836322a73fe17c677810",
+    "eval_artifacts/p1_ragas_summary.md": "0a8d2a06173ca66e7bfb39228c02418778bdc81a2cce100c5714e17aa4fdf6e8",
+    "eval_artifacts/p2_sql_accuracy.csv": "990fc372c0ade6caed1d9a2ee0670475098ee387a13fecd77b6876bd9fb0f921",
+    "eval_artifacts/p2_sql_accuracy.md": "47fba77aef8b75dae781223b6ae4732c54b7dcbbb91018543c97f902446f7b37",
+    "eval_artifacts/p2_sql_accuracy.png": "ed983f77beba05745d88e59c5147ca4a6e0192839d8ef0bd9f41f59de5ed81d4",
+    "eval_artifacts/p3_security_audit.csv": "7604ec1058f3892dea0ec3f0f85f37d79000b0c66eb65e71b7edf8561bb6754a",
+    "eval_artifacts/p3_security_audit.md": "57394136961fad4749a31ebff6d24b944a2962538203a72f971209b4a9392c76",
+    "eval_artifacts/p4_multiturn_context.csv": "de93c0d20d9c9cf6c429f86b3f52e0bc83392fea5a44e2c03903d4f719b11ea1",
+    "eval_artifacts/p4_multiturn_context.md": "342293b69cb6364d4b428af3be181f438b4afcf3955ce228bb2f8aa32d5dd686",
+    "eval_artifacts/p5_concurrency_fifo.csv": "628cb529640a1a4cbf67f0daafb4bf3261d480cea94e6843e9b02871adcb6949",
+    "eval_artifacts/p5_concurrency_fifo.md": "c8f9c61d71089cdb5556fb8e508a28d49bf374eeec91e0fbd6dbcc00a2ece5b4",
+    "eval_artifacts/p5_latency_concurrency.png": "eed4bd38b7610d31f386fc2b33211adf81e47e32e379aa1e79cbdf8910c5158b",
+    "eval_artifacts/p5_latency_waterfall.csv": "05ffb8ed7033f6064b69cb31713476736cafd6d3ead2094e9387db7da8dcbbbe",
+    "eval_artifacts/p5_latency_waterfall.md": "fc2642beac366811b9e7d6836d5eef6053ac11a0a4e1d9b3dc61124858b110fa",
+    "eval_artifacts/p6_ingestion_ops.csv": "d4748c1de83915f280c60eae065257d22b31b676b5fab7e826c7d01f364dd12b",
+    "eval_artifacts/p6_ingestion_ops.md": "07f6efd584ffa45ebdd54472eba7b386dc2598b3099ff21fb9a1fee9176bc537",
+    "eval_artifacts/traces.jsonl": "f6665d39804da7f312303f3426e43cf4ec27f8dc1c90b065f9202e3ff667efe9"
   }
 }
