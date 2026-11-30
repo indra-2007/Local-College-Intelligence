@@ -497,18 +497,21 @@ def synthesize(
 
 # ─── External AI Handoff Classifier ──────────────────────────────────────────
 
-# Source files that contain academic/syllabus content safe to pass to external AI
-_ELIGIBLE_SOURCES = {
-    "03_cse_syllabus_co_po.md", "01_regulations_2022_scheme.md",
-    "02_regulations_2024_scheme.md", "25_syllabus_cse.md", "26_syllabus_aiml.md",
-    "24_scheme_cse.md", "05_student_clubs.md", "07_events_calendar.md",
-    "08_library_resources.md", "09_placement_cell.md",
-    # Match partial names with prefix checks (done below)
-}
-_INELIGIBLE_SOURCES = {
-    "15_fee_", "22_nri_pg_fees.md", "10_hostel_", "12_academic_calendar_",
+# Source files / prefixes that contain academic/syllabus content safe to pass to external AI
+_ELIGIBLE_SOURCE_PREFIXES = (
+    "syllabus_", "scheme_", "handbook_academic_", "handbook_clubs_",
+    "handbook_student_services", "attendance_grading", "el_team_rules",
+    "library_", "placement_", "rvce_anti_ragging",
+    # Legacy numbered prefixes kept for backwards compatibility
+    "01_regulations", "02_regulations", "03_cse_syllabus",
+    "24_scheme", "25_syllabus", "26_syllabus",
+)
+_INELIGIBLE_SOURCES = (
+    "fee_payment_circular", "nri_pg_fees", "ug_fee_structure",
+    "academic_calendar_", "timetable_", "rvce_hostel_", "hostel_README",
+    "15_fee_", "22_nri_pg_fees", "10_hostel_", "12_academic_calendar_",
     "16_exam_", "23_disciplinary",
-}
+)
 # Personal-data signals → never eligible
 _PERSONAL_SIGNALS = (
     "my attendance", "my marks", "my cie", "my usn", "my cgpa",
@@ -568,17 +571,10 @@ def _source_eligible(sources: list[dict]) -> bool:
         return False
     for s in sources:
         src = s.get("source", "")
-        # Check exact match
-        if src in _ELIGIBLE_SOURCES:
+        if any(src.startswith(bad) for bad in _INELIGIBLE_SOURCES):
+            continue
+        if any(src.startswith(p) for p in _ELIGIBLE_SOURCE_PREFIXES):
             return True
-        # Partial prefix check for regulations/syllabus patterns
-        if any(src.startswith(p) for p in (
-            "01_regulations", "02_regulations", "25_syllabus", "26_syllabus",
-            "24_scheme", "03_cse_syllabus", "04_", "06_",
-        )):
-            # But exclude personal/admin docs
-            if not any(src.startswith(bad) for bad in _INELIGIBLE_SOURCES):
-                return True
     return False
 
 
@@ -639,8 +635,8 @@ def _classify_handoff(
             "is_broad": False,
         }
 
-    # If docs were retrieved, enforce source eligibility unless it's a clearly conceptual query
-    if sources and not src_ok and not is_conceptual:
+    # If docs were retrieved and none are academic/syllabus-eligible (e.g. fee/hostel/timetable), block handoff
+    if sources and not src_ok:
         return {"eligible": False, "context": "", "topic": "", "is_broad": False}
 
     if not src_ok and not is_conceptual:

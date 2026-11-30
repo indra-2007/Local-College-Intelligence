@@ -25,10 +25,18 @@ VALID_ROLES = ["student", "faculty", "hod", "admin"]
 
 # ─── Eligible academic source prefixes (mirrors hybrid.py classifier) ──────────
 _ELIGIBLE_SOURCE_PREFIXES = (
-    "01_regulations", "02_regulations", "25_syllabus", "26_syllabus",
-    "24_scheme", "03_cse_syllabus", "04_", "06_",
+    "syllabus_", "scheme_", "handbook_academic_", "handbook_clubs_",
+    "handbook_student_services", "attendance_grading", "el_team_rules",
+    "library_", "placement_", "rvce_anti_ragging",
+    "01_regulations", "02_regulations", "03_cse_syllabus",
+    "24_scheme", "25_syllabus", "26_syllabus",
 )
-_INELIGIBLE_SOURCE_PREFIXES = ("15_fee_", "22_nri_pg", "10_hostel_", "12_academic_calendar_", "16_exam_", "23_disciplinary")
+_INELIGIBLE_SOURCE_PREFIXES = (
+    "fee_payment_circular", "nri_pg_fees", "ug_fee_structure",
+    "academic_calendar_", "timetable_", "rvce_hostel_", "hostel_README",
+    "15_fee_", "22_nri_pg", "10_hostel_", "12_academic_calendar_",
+    "16_exam_", "23_disciplinary",
+)
 _PERSONAL_SIGNALS = ("my attendance", "my marks", "my cie", "my usn", "my cgpa", "my fee", "my room")
 _CONCEPT_SIGNALS = (
     "explain", "what is", "how does", "how do", "describe", "compare",
@@ -85,6 +93,9 @@ def _rag_classify_handoff(question: str, sources: list[dict], answer: str, chunk
         if not is_conceptual:
             return {"eligible": False, "context": "", "topic": "", "is_broad": False}
         return {"eligible": True, "context": f"Question: {question}", "topic": topic, "is_broad": False}
+
+    if sources and not eligible_src:
+        return {"eligible": False, "context": "", "topic": "", "is_broad": False}
 
     if not eligible_src and not is_conceptual:
         return {"eligible": False, "context": "", "topic": "", "is_broad": False}
