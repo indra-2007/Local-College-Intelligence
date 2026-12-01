@@ -274,7 +274,7 @@ def run_sql(
         "(e.g. AVG((q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0)), NEVER write / 15 * 100 or / 100.\n"
         "- If the question is a follow-up: if it asks about additional or all courses, expand or switch accordingly; otherwise reuse the relevant table and WHERE filter from the previous turn and add the requested columns.\n"
         "- Never write a JOIN without a valid ON condition.\n"
-        "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
+        "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never invent values not in 'Values:'. If part of the question asks about data not stored in any table (such as fee payment status or dues), OMIT that condition completely (do NOT filter on student_status and do NOT use UNION for it) and query ONLY the part of the question supported by actual columns. Never put user abbreviations directly into WHERE without checking 'Values:':\n"
         "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
         "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV25... USNs, joinable with students_all_200 on usn).\n"
         "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program, JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
@@ -497,8 +497,9 @@ def synthesize(
         "- Cite document sources as [filename › section] when you use them.\n"
         "- Focus ONLY on the current Question; if the user switched to a new course/topic compared to earlier turns, do NOT carry over course codes or syllabus details from the old course.\n"
         "- Department code mapping in SQL results: 'CI' = AIML / CSE (AI & ML), 'CS' = CSE, 'CD' = Data Science / Computer Science & Design, 'CY' = Cyber Security. When SQL filters by department_code = 'CI', treat that result as the AIML department.\n"
-        "- NEVER invent [SQL: ...] blocks, database counts, or student numbers if [STRUCTURED DATA] is not present in the context.\n"
+        "- NEVER output [SQL: ...] or raw SQL code blocks in your answer — SQL is already displayed separately in the UI dropdown.\n"
         "- If one source (SQL or Documents) returned 0 rows or is unavailable, STILL answer using the other source that IS available and explicitly mention the 0-row / unavailable part.\n"
+        "- Never misattribute SQL rows to an unsupported part of the question: if a requested field (such as fee payment status) is not in the database/tables (e.g. student_status only shows 'Active'), explicitly state that fee payment records are not available in the database and report the returned rows ONLY for the condition they actually match.\n"
         "- Only say 'I could not find this in the available data.' if NEITHER source contains relevant information.\n"
         "- Never invent numbers, dates, or rules.\n"
         "- If the SQL result has 15 or fewer rows, list every qualifying row. If it has more than 15 rows, state the exact total count and summarize/highlight key subsets (e.g., those below 75% vs 75–84%) rather than cutting off mid-list — the full table is already shown below.\n"
@@ -533,7 +534,10 @@ def synthesize(
     t_s1 = time.perf_counter()
     tot_ms = round((t_s1 - t_s0) * 1000.0, 2)
     ttft_ms = round(((t_first - t_s0) * 1000.0) if t_first else tot_ms, 2)
-    ans = "".join(chunks_out).strip() or "I could not find this in the available data."
+    ans = "".join(chunks_out).strip()
+    ans = re.sub(r"\[SQL:\s*.*?\]", "", ans, flags=re.IGNORECASE | re.DOTALL)
+    ans = re.sub(r"```sql\b.*?```", "", ans, flags=re.IGNORECASE | re.DOTALL).strip()
+    ans = ans or "I could not find this in the available data."
     return (ans, ttft_ms, tot_ms) if return_timings else ans
 
 
@@ -583,7 +587,8 @@ _NOT_FOUND_PATTERNS = (
 def _clean_handoff_answer(answer: str) -> str:
     """Strip inline source citations and 'could not find' boilerplate from an answer."""
     text = answer or ""
-    # Remove inline citations like [03_cse_syllabus_co_po.md › Unit 1] or [file.md > section]
+    # Remove inline citations like [03_cse_syllabus_co_po.md › Unit 1] or [SQL: ...]
+    text = re.sub(r"\[SQL:\s*.*?\]", "", text, flags=re.IGNORECASE | re.DOTALL)
     text = re.sub(r"\[[^\]]*?\.(?:md|pdf|csv|txt)[^\]]*\]", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\[[^\]\n]*?[›>][^\]\n]*?\]", "", text)
     # Remove 'could not find' / unavailable boilerplate
