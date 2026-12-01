@@ -122,29 +122,32 @@ export default function ChatDesk({
   }
 
   return <section className={`${shared.page} ${styles.desk}`} data-mode={mode} aria-labelledby="chat-heading">
-    <header className={shared.pageHead}><h1 id="chat-heading" aria-label="Go Change the World"><TitleLetters text="Go Change the World" /></h1>
-      <button type="button" className={shared.ghost} disabled={busy || !thread} onClick={() => {
-        conversation.newThread(); setDrafts(emptyDrafts); follow.current = true; composer.current?.focus();
-      }}><Icon name="plus" size={16} />New chat</button>
-    </header>
-    <div className={styles.tools}>
-      <div className={styles.modes} role="group" aria-label="Chat mode">{(Object.keys(modes) as Mode[]).map(key =>
-        <button key={key} type="button" aria-pressed={key === mode} disabled={busy} onClick={() => conversation.setMode(key)}>
-          <Icon name={modes[key].icon} size={17} />{modeLabels[key]}
-          {key === "data" && tableCount !== null && tableCount > 0 &&
-            <small className={styles.tableCount} aria-label={`${tableCount} tables`}>{tableCount > 99 ? "99+" : tableCount}</small>}
-        </button>)}</div>
-      <div className={styles.model} aria-live="polite">
-        <Icon name="chip" size={16} />
-        {modelState === "ready" ? <label className={styles.select}><span className={shared.srOnly}>Local model</span>
-          <select value={model} disabled={busy} onChange={e => setChoice(e.target.value)}>{models.map(name => <option key={name}>{name}</option>)}</select>
-          <Icon name="chevron" size={13} /></label> : <>
-          <span>{modelState === "loading" ? "Connecting…" : modelState === "empty" ? "No model installed" : "Model offline"}</span>
-          {modelState !== "loading" && <button type="button" className={styles.retry} aria-label="Reconnect to the local model" title="Reconnect"
-            onClick={() => { setModelState("loading"); setAttempt(n => n + 1); }}><Icon name="refresh" size={15} /></button>}
-        </>}
+    <header className={`${shared.pageHead} ${styles.topBar}`}>
+      <div className={styles.topLeft}>
+        <h1 id="chat-heading" aria-label="Go Change the World"><TitleLetters text="Go Change the World" /></h1>
+        <div className={styles.modes} role="group" aria-label="Chat mode">{(Object.keys(modes) as Mode[]).map(key =>
+          <button key={key} type="button" aria-pressed={key === mode} disabled={busy} onClick={() => conversation.setMode(key)}>
+            <Icon name={modes[key].icon} size={15} />{modeLabels[key]}
+            {key === "data" && tableCount !== null && tableCount > 0 &&
+              <small className={styles.tableCount} aria-label={`${tableCount} tables`}>{tableCount > 99 ? "99+" : tableCount}</small>}
+          </button>)}</div>
       </div>
-    </div>
+      <div className={styles.topRight}>
+        <div className={styles.model} aria-live="polite">
+          <Icon name="chip" size={15} />
+          {modelState === "ready" ? <label className={styles.select}><span className={shared.srOnly}>Local model</span>
+            <select value={model} disabled={busy} onChange={e => setChoice(e.target.value)}>{models.map(name => <option key={name}>{name}</option>)}</select>
+            <Icon name="chevron" size={13} /></label> : <>
+            <span>{modelState === "loading" ? "Connecting…" : modelState === "empty" ? "No model installed" : "Model offline"}</span>
+            {modelState !== "loading" && <button type="button" className={styles.retry} aria-label="Reconnect to the local model" title="Reconnect"
+              onClick={() => { setModelState("loading"); setAttempt(n => n + 1); }}><Icon name="refresh" size={15} /></button>}
+          </>}
+        </div>
+        <button type="button" className={`${shared.ghost} ${styles.newChatBtn}`} disabled={busy || !thread} onClick={() => {
+          conversation.newThread(); setDrafts(emptyDrafts); follow.current = true; composer.current?.focus();
+        }}><Icon name="plus" size={15} />New chat</button>
+      </div>
+    </header>
 
     <div className={styles.reader} ref={pane} onScroll={e => {
       const p = e.currentTarget; follow.current = p.scrollHeight - p.scrollTop - p.clientHeight < 70;
@@ -180,7 +183,7 @@ export default function ChatDesk({
         </select>
       </label>}
       <form className={styles.composer} onSubmit={submit}>
-        <textarea id="question" ref={composer} rows={2} value={draft} placeholder={info.placeholder}
+        <textarea id="question" ref={composer} rows={1} value={draft} placeholder={info.placeholder}
           onChange={e => setDraft(e.target.value)} onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault(); if (!busy) e.currentTarget.form?.requestSubmit();
@@ -191,8 +194,8 @@ export default function ChatDesk({
             <Icon name={info.icon} size={14} /><span className={shared.srOnly}>Your question for </span>{modeLabels[mode]}
           </label>
           <span className={styles.keyboardHint}>Enter to send <b>·</b> Shift + Enter for a new line</span>
-          {busy ? <button type="button" className={shared.ghost} onClick={conversation.stop}><Icon name="stop" size={15} />Stop</button>
-            : <button type="submit" className={shared.primary} disabled={!canSend}><Icon name="send" size={16} />Send</button>}
+          {busy ? <button type="button" className={`${shared.ghost} ${styles.sendBtn}`} onClick={conversation.stop}><Icon name="stop" size={15} />Stop</button>
+            : <button type="submit" className={`${shared.primary} ${styles.sendBtn}`} disabled={!canSend}><Icon name="send" size={15} />Send</button>}
         </div>
       </form>
     </div>
