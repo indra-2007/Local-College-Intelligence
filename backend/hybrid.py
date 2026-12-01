@@ -89,6 +89,38 @@ def _extract_sql(raw: str) -> str:
     return raw.strip().rstrip(";]").strip()
 
 
+def _split_sql_statements(sql: str) -> list[str]:
+    """Split SQL on semicolons outside quoted literals; return non-empty statements."""
+    stmts: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    i = 0
+    while i < len(sql):
+        ch = sql[i]
+        if ch == "'" and not in_double:
+            if in_single and i + 1 < len(sql) and sql[i + 1] == "'":
+                buf.append("''")
+                i += 2
+                continue
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == ";" and not in_single and not in_double:
+            part = "".join(buf).strip()
+            if part:
+                stmts.append(part)
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        stmts.append(tail)
+    return stmts
+
+
 # ─── Step 1: Query Router ────────────────────────────────────────────────────
 
 _DATA_ENTITY_SIGNALS = (
@@ -259,7 +291,7 @@ def run_sql(
             model=model,
             temperature=0.0,
             seed=42,
-            num_predict=450,
+            num_predict=600,
             num_ctx=4096,
         )
     except RuntimeError as e:
@@ -270,18 +302,28 @@ def run_sql(
     raw_sql = result.get("response", "").strip()
     sql = _extract_sql(raw_sql)
 
-    if not _is_safe_sql(sql):
+    stmts = [s for s in _split_sql_statements(sql) if re.match(r"^(SELECT|WITH)\b", s.strip(), re.IGNORECASE)]
+    if not stmts or not _is_safe_sql(sql) or not all(_is_safe_sql(s) for s in stmts):
         return {"sql": sql, "result": [], "columns": [], "row_count": 0,
                 "error": "Generated SQL contains forbidden operations. Rejected.",
                 "sql_generation_ms": sql_gen_ms, "sql_execution_ms": 0.0}
 
     conn = _get_db()
-    sql = llm_service.repair_sql_column_names(sql, conn)
+    stmts = [llm_service.repair_sql_column_names(s, conn) for s in stmts]
     conn.close()
+    sql = "; ".join(stmts)
     t_exec0 = time.perf_counter()
     try:
-        cols, rows = sql_access.execute_readonly_sql(sql, role, usn)
-        df = pd.DataFrame(rows, columns=cols)
+        if len(stmts) == 1:
+            cols, rows = sql_access.execute_readonly_sql(stmts[0], role, usn)
+            df = pd.DataFrame(rows, columns=cols)
+        else:
+            combined_rows: list[dict] = []
+            for idx, stmt in enumerate(stmts, 1):
+                c_i, r_i = sql_access.execute_readonly_sql(stmt, role, usn)
+                for row in r_i:
+                    combined_rows.append({"query_part": idx, **dict(zip(c_i, row))})
+            df = pd.DataFrame(combined_rows)
     except PermissionError as e:
         return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e),
                 "sql_generation_ms": sql_gen_ms, "sql_execution_ms": round((time.perf_counter() - t_exec0) * 1000.0, 2)}
