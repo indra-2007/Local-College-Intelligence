@@ -276,7 +276,7 @@ def run_sql(
         "- Never write a JOIN without a valid ON condition.\n"
         "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
         "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
-        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV26... USNs).\n"
+        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV25... USNs, joinable with students_all_200 on usn).\n"
         "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program, JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
         "- No markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
