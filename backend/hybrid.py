@@ -274,6 +274,7 @@ def run_sql(
         "(e.g. AVG((q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0)), NEVER write / 15 * 100 or / 100.\n"
         "- If the question is a follow-up: if it asks about additional or all courses, expand or switch accordingly; otherwise reuse the relevant table and WHERE filter from the previous turn and add the requested columns.\n"
         "- Never write a JOIN without a valid ON condition.\n"
+        "- NEVER put policy text, explanations, or string literals in SELECT (select ONLY table columns or SQL aggregates like COUNT/AVG/ROUND). Policy/handbook text is answered separately by RAG.\n"
         "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never invent values not in 'Values:'. If part of the question asks about data not stored in any table (such as fee payment status or dues), OMIT that condition completely (do NOT filter on student_status and do NOT use UNION for it) and query ONLY the part of the question supported by actual columns. Never put user abbreviations directly into WHERE without checking 'Values:':\n"
         "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
         "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV25... USNs, joinable with students_all_200 on usn).\n"
@@ -332,6 +333,11 @@ def run_sql(
                 "error": f"SQL execution failed: {e}",
                 "sql_generation_ms": sql_gen_ms, "sql_execution_ms": round((time.perf_counter() - t_exec0) * 1000.0, 2)}
     sql_exec_ms = round((time.perf_counter() - t_exec0) * 1000.0, 2)
+
+    # Drop accidental string-literal policy columns emitted by the SQL generator (e.g. `'attendance__ below 75%...'`)
+    keep_cols = [c for c in df.columns if not (str(c).startswith("'") or (len(str(c)) > 35 and " " in str(c)))]
+    if keep_cols and len(keep_cols) < len(df.columns):
+        df = df[keep_cols]
 
     clean_df = df.astype(object).where(pd.notnull(df), None)
     return {
