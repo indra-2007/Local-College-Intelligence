@@ -543,25 +543,29 @@ def synthesize(
 
 # ─── External AI Handoff Classifier ──────────────────────────────────────────
 
-# Source files / prefixes that contain academic/syllabus content safe to pass to external AI
+# Source files / prefixes that contain academic/syllabus content safe & meaningful for external AI
 _ELIGIBLE_SOURCE_PREFIXES = (
-    "syllabus_", "scheme_", "handbook_academic_", "handbook_clubs_",
-    "handbook_student_services", "attendance_grading", "el_team_rules",
-    "library_", "placement_", "rvce_anti_ragging",
-    # Legacy numbered prefixes kept for backwards compatibility
-    "01_regulations", "02_regulations", "03_cse_syllabus",
-    "24_scheme", "25_syllabus", "26_syllabus",
+    "syllabus_", "scheme_",
+    # Legacy numbered syllabus/scheme prefixes kept for backwards compatibility
+    "03_cse_syllabus", "24_scheme", "25_syllabus", "26_syllabus",
 )
 _INELIGIBLE_SOURCES = (
     "fee_payment_circular", "nri_pg_fees", "ug_fee_structure",
     "academic_calendar_", "timetable_", "rvce_hostel_", "hostel_README",
+    "handbook_clubs_", "handbook_student_services", "attendance_grading",
+    "el_team_rules", "library_", "placement_", "rvce_anti_ragging",
+    "01_regulations", "02_regulations",
     "15_fee_", "22_nri_pg_fees", "10_hostel_", "12_academic_calendar_",
     "16_exam_", "23_disciplinary",
 )
-# Personal-data signals → never eligible
+# Personal-data or internal institutional signals → never eligible for external AI
 _PERSONAL_SIGNALS = (
     "my attendance", "my marks", "my cie", "my usn", "my cgpa",
     "my fee", "my room", "my seat", "my timetable",
+    "usn", "cie marks", "total_cie", "fee", "fees", "hostel", "mess",
+    "timetable", "bus route", "room number", "list all students",
+    "all students", "which students", "how many students", "student_status",
+    "not eligible for see", "anti-ragging", "disciplinary", "academic calendar",
 )
 # Broad/full-syllabus signals
 _BROAD_SIGNALS = (
@@ -646,23 +650,16 @@ def _classify_handoff(
     """
     q = question.lower()
 
-    # Hard block: personal data questions
+    # Hard block: personal data or internal institutional/admin questions
     if any(sig in q for sig in _PERSONAL_SIGNALS):
         return {"eligible": False, "context": "", "topic": "", "is_broad": False}
 
-    cleaned_answer = _clean_handoff_answer(answer)
+    # Hard block: SQL_ONLY and HYBRID touch private institutional student/marks/attendance tables;
+    # external AIs should only be offered for academic, syllabus, or public-knowledge RAG questions.
+    if route in (SQL_ONLY, HYBRID):
+        return {"eligible": False, "context": "", "topic": "", "is_broad": False}
 
-    # Hard block: pure SQL with individual student rows (non-aggregate)
-    if route == SQL_ONLY:
-        result = (sql_data or {}).get("result", []) or []
-        cols = {c.lower() for c in (sql_data or {}).get("columns", [])}
-        has_individual = bool(cols & {"usn", "student_name", "name"}) and len(result) > 1
-        if has_individual:
-            return {"eligible": False, "context": "", "topic": "", "is_broad": False}
-        if not cleaned_answer:
-            return {"eligible": False, "context": "", "topic": "", "is_broad": False}
-        context = f"Question: {question}\n\nSummary:\n{_extract_important_context(cleaned_answer, 2000)}"
-        return {"eligible": True, "context": context, "topic": "data query", "is_broad": False}
+    cleaned_answer = _clean_handoff_answer(answer)
 
     is_conceptual = any(sig in q for sig in _CONCEPT_SIGNALS)
     sources = (rag_data or {}).get("sources", []) or []
