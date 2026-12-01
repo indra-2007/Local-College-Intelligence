@@ -89,6 +89,38 @@ def _extract_sql(raw: str) -> str:
     return raw.strip().rstrip(";]").strip()
 
 
+def _split_sql_statements(sql: str) -> list[str]:
+    """Split SQL on semicolons outside quoted literals; return non-empty statements."""
+    stmts: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    i = 0
+    while i < len(sql):
+        ch = sql[i]
+        if ch == "'" and not in_double:
+            if in_single and i + 1 < len(sql) and sql[i + 1] == "'":
+                buf.append("''")
+                i += 2
+                continue
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == ";" and not in_single and not in_double:
+            part = "".join(buf).strip()
+            if part:
+                stmts.append(part)
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        stmts.append(tail)
+    return stmts
+
+
 # ─── Step 1: Query Router ────────────────────────────────────────────────────
 
 _DATA_ENTITY_SIGNALS = (
@@ -242,9 +274,9 @@ def run_sql(
         "(e.g. AVG((q1_score__max_5_ + q5_score__max_10_) * 100.0 / 15.0)), NEVER write / 15 * 100 or / 100.\n"
         "- If the question is a follow-up: if it asks about additional or all courses, expand or switch accordingly; otherwise reuse the relevant table and WHERE filter from the previous turn and add the requested columns.\n"
         "- Never write a JOIN without a valid ON condition.\n"
-        "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never put user abbreviations directly into WHERE without checking 'Values:':\n"
+        "- CRITICAL for cell values: ALWAYS use the EXACT values shown in 'Values:' above (case-sensitive). Never invent values not in 'Values:'. If part of the question asks about data not stored in any table (such as fee payment status or dues), OMIT that condition completely (do NOT filter on student_status and do NOT use UNION for it) and query ONLY the part of the question supported by actual columns. Never put user abbreviations directly into WHERE without checking 'Values:':\n"
         "  * In students_all_200: AIML / AI & ML = department_code = 'CI' (or program = 'CSE (AI & ML)'); CSE = department_code = 'CS' (or program = 'CSE'); Data Science / CSD = department_code = 'CD' (or program = 'Computer Science & Design'); Cyber Security = department_code = 'CY' (or program = 'CSE (Cyber Security)'); hostel = hostel_status = 'Hosteller'; day scholar = hostel_status = 'Day Scholar'.\n"
-        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV26... USNs).\n"
+        "  * In cie_marks_200_students: branch uses 'AIML', 'CD', 'CSE', 'CY' (1RV25... USNs, joinable with students_all_200 on usn).\n"
         "  * In attendance_* tables: 'department' is the course-offering dept ('CI', 'CS', 'MA'), NOT the student's branch. To filter attendance by student branch/program, JOIN students_all_200 s ON a.usn = s.usn and filter on s.department_code or s.program.\n"
         "- No markdown, no comments; end with semicolon.\n\n"
         f"{history_block}"
@@ -259,7 +291,7 @@ def run_sql(
             model=model,
             temperature=0.0,
             seed=42,
-            num_predict=450,
+            num_predict=600,
             num_ctx=4096,
         )
     except RuntimeError as e:
@@ -270,18 +302,28 @@ def run_sql(
     raw_sql = result.get("response", "").strip()
     sql = _extract_sql(raw_sql)
 
-    if not _is_safe_sql(sql):
+    stmts = [s for s in _split_sql_statements(sql) if re.match(r"^(SELECT|WITH)\b", s.strip(), re.IGNORECASE)]
+    if not stmts or not _is_safe_sql(sql) or not all(_is_safe_sql(s) for s in stmts):
         return {"sql": sql, "result": [], "columns": [], "row_count": 0,
                 "error": "Generated SQL contains forbidden operations. Rejected.",
                 "sql_generation_ms": sql_gen_ms, "sql_execution_ms": 0.0}
 
     conn = _get_db()
-    sql = llm_service.repair_sql_column_names(sql, conn)
+    stmts = [llm_service.repair_sql_column_names(s, conn) for s in stmts]
     conn.close()
+    sql = "; ".join(stmts)
     t_exec0 = time.perf_counter()
     try:
-        cols, rows = sql_access.execute_readonly_sql(sql, role, usn)
-        df = pd.DataFrame(rows, columns=cols)
+        if len(stmts) == 1:
+            cols, rows = sql_access.execute_readonly_sql(stmts[0], role, usn)
+            df = pd.DataFrame(rows, columns=cols)
+        else:
+            combined_rows: list[dict] = []
+            for idx, stmt in enumerate(stmts, 1):
+                c_i, r_i = sql_access.execute_readonly_sql(stmt, role, usn)
+                for row in r_i:
+                    combined_rows.append({"query_part": idx, **dict(zip(c_i, row))})
+            df = pd.DataFrame(combined_rows)
     except PermissionError as e:
         return {"sql": None, "result": [], "columns": [], "row_count": 0, "error": str(e),
                 "sql_generation_ms": sql_gen_ms, "sql_execution_ms": round((time.perf_counter() - t_exec0) * 1000.0, 2)}
@@ -455,8 +497,9 @@ def synthesize(
         "- Cite document sources as [filename › section] when you use them.\n"
         "- Focus ONLY on the current Question; if the user switched to a new course/topic compared to earlier turns, do NOT carry over course codes or syllabus details from the old course.\n"
         "- Department code mapping in SQL results: 'CI' = AIML / CSE (AI & ML), 'CS' = CSE, 'CD' = Data Science / Computer Science & Design, 'CY' = Cyber Security. When SQL filters by department_code = 'CI', treat that result as the AIML department.\n"
-        "- NEVER invent [SQL: ...] blocks, database counts, or student numbers if [STRUCTURED DATA] is not present in the context.\n"
+        "- NEVER output [SQL: ...] or raw SQL code blocks in your answer — SQL is already displayed separately in the UI dropdown.\n"
         "- If one source (SQL or Documents) returned 0 rows or is unavailable, STILL answer using the other source that IS available and explicitly mention the 0-row / unavailable part.\n"
+        "- Never misattribute SQL rows to an unsupported part of the question: if a requested field (such as fee payment status) is not in the database/tables (e.g. student_status only shows 'Active'), explicitly state that fee payment records are not available in the database and report the returned rows ONLY for the condition they actually match.\n"
         "- Only say 'I could not find this in the available data.' if NEITHER source contains relevant information.\n"
         "- Never invent numbers, dates, or rules.\n"
         "- If the SQL result has 15 or fewer rows, list every qualifying row. If it has more than 15 rows, state the exact total count and summarize/highlight key subsets (e.g., those below 75% vs 75–84%) rather than cutting off mid-list — the full table is already shown below.\n"
@@ -491,31 +534,38 @@ def synthesize(
     t_s1 = time.perf_counter()
     tot_ms = round((t_s1 - t_s0) * 1000.0, 2)
     ttft_ms = round(((t_first - t_s0) * 1000.0) if t_first else tot_ms, 2)
-    ans = "".join(chunks_out).strip() or "I could not find this in the available data."
+    ans = "".join(chunks_out).strip()
+    ans = re.sub(r"\[SQL:\s*.*?\]", "", ans, flags=re.IGNORECASE | re.DOTALL)
+    ans = re.sub(r"```sql\b.*?```", "", ans, flags=re.IGNORECASE | re.DOTALL).strip()
+    ans = ans or "I could not find this in the available data."
     return (ans, ttft_ms, tot_ms) if return_timings else ans
 
 
 # ─── External AI Handoff Classifier ──────────────────────────────────────────
 
-# Source files / prefixes that contain academic/syllabus content safe to pass to external AI
+# Source files / prefixes that contain academic/syllabus content safe & meaningful for external AI
 _ELIGIBLE_SOURCE_PREFIXES = (
-    "syllabus_", "scheme_", "handbook_academic_", "handbook_clubs_",
-    "handbook_student_services", "attendance_grading", "el_team_rules",
-    "library_", "placement_", "rvce_anti_ragging",
-    # Legacy numbered prefixes kept for backwards compatibility
-    "01_regulations", "02_regulations", "03_cse_syllabus",
-    "24_scheme", "25_syllabus", "26_syllabus",
+    "syllabus_", "scheme_",
+    # Legacy numbered syllabus/scheme prefixes kept for backwards compatibility
+    "03_cse_syllabus", "24_scheme", "25_syllabus", "26_syllabus",
 )
 _INELIGIBLE_SOURCES = (
     "fee_payment_circular", "nri_pg_fees", "ug_fee_structure",
     "academic_calendar_", "timetable_", "rvce_hostel_", "hostel_README",
+    "handbook_clubs_", "handbook_student_services", "attendance_grading",
+    "el_team_rules", "library_", "placement_", "rvce_anti_ragging",
+    "01_regulations", "02_regulations",
     "15_fee_", "22_nri_pg_fees", "10_hostel_", "12_academic_calendar_",
     "16_exam_", "23_disciplinary",
 )
-# Personal-data signals → never eligible
+# Personal-data or internal institutional signals → never eligible for external AI
 _PERSONAL_SIGNALS = (
     "my attendance", "my marks", "my cie", "my usn", "my cgpa",
     "my fee", "my room", "my seat", "my timetable",
+    "usn", "cie marks", "total_cie", "fee", "fees", "hostel", "mess",
+    "timetable", "bus route", "room number", "list all students",
+    "all students", "which students", "how many students", "student_status",
+    "not eligible for see", "anti-ragging", "disciplinary", "academic calendar",
 )
 # Broad/full-syllabus signals
 _BROAD_SIGNALS = (
@@ -541,7 +591,8 @@ _NOT_FOUND_PATTERNS = (
 def _clean_handoff_answer(answer: str) -> str:
     """Strip inline source citations and 'could not find' boilerplate from an answer."""
     text = answer or ""
-    # Remove inline citations like [03_cse_syllabus_co_po.md › Unit 1] or [file.md > section]
+    # Remove inline citations like [03_cse_syllabus_co_po.md › Unit 1] or [SQL: ...]
+    text = re.sub(r"\[SQL:\s*.*?\]", "", text, flags=re.IGNORECASE | re.DOTALL)
     text = re.sub(r"\[[^\]]*?\.(?:md|pdf|csv|txt)[^\]]*\]", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\[[^\]\n]*?[›>][^\]\n]*?\]", "", text)
     # Remove 'could not find' / unavailable boilerplate
@@ -599,23 +650,16 @@ def _classify_handoff(
     """
     q = question.lower()
 
-    # Hard block: personal data questions
+    # Hard block: personal data or internal institutional/admin questions
     if any(sig in q for sig in _PERSONAL_SIGNALS):
         return {"eligible": False, "context": "", "topic": "", "is_broad": False}
 
-    cleaned_answer = _clean_handoff_answer(answer)
+    # Hard block: SQL_ONLY and HYBRID touch private institutional student/marks/attendance tables;
+    # external AIs should only be offered for academic, syllabus, or public-knowledge RAG questions.
+    if route in (SQL_ONLY, HYBRID):
+        return {"eligible": False, "context": "", "topic": "", "is_broad": False}
 
-    # Hard block: pure SQL with individual student rows (non-aggregate)
-    if route == SQL_ONLY:
-        result = (sql_data or {}).get("result", []) or []
-        cols = {c.lower() for c in (sql_data or {}).get("columns", [])}
-        has_individual = bool(cols & {"usn", "student_name", "name"}) and len(result) > 1
-        if has_individual:
-            return {"eligible": False, "context": "", "topic": "", "is_broad": False}
-        if not cleaned_answer:
-            return {"eligible": False, "context": "", "topic": "", "is_broad": False}
-        context = f"Question: {question}\n\nSummary:\n{_extract_important_context(cleaned_answer, 2000)}"
-        return {"eligible": True, "context": context, "topic": "data query", "is_broad": False}
+    cleaned_answer = _clean_handoff_answer(answer)
 
     is_conceptual = any(sig in q for sig in _CONCEPT_SIGNALS)
     sources = (rag_data or {}).get("sources", []) or []

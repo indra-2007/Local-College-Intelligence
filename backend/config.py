@@ -16,6 +16,11 @@ When running natively on Windows (not WSL), use http://127.0.0.1:11434.
 import os
 from dotenv import load_dotenv
 
+# Use locally cached HuggingFace / sentence-transformers weights without hub network checks
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 # Load .env file from the project root (one level above backend/)
 _root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 load_dotenv(os.path.join(_root, ".env"))

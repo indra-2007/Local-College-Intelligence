@@ -300,7 +300,7 @@ def build_schema_context(
             "department_code: 'CI'=AIML, 'CS'=CSE, 'CD'=Data Science, 'CY'=Cyber Security."
         ),
         "cie_marks_200_students": (
-            "200 students (USNs 1RV26..., SEPARATE cohort — NEVER JOIN with students_all_200 or attendance_* on usn). "
+            "200 Sem-3 students (USNs 1RV25..., joinable with students_all_200 and attendance_* on usn). "
             "Contains branch ('AIML','CD','CSE','CY'), Q1-Q8 scores, CO/PO tags, EL score, total_cie_marks."
         ),
     }
