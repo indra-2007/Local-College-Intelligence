@@ -132,7 +132,10 @@ def _get_embedder():
         from sentence_transformers import SentenceTransformer
         # NOTE: EMBED_MODEL is intentionally separate from the generation model.
         # Switching the generation model (via /models/active) NEVER affects embeddings.
-        _embedder = SentenceTransformer(EMBED_MODEL)
+        try:
+            _embedder = SentenceTransformer(EMBED_MODEL, local_files_only=True)
+        except Exception:
+            _embedder = SentenceTransformer(EMBED_MODEL)
     return _embedder
 
 

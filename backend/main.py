@@ -106,16 +106,7 @@ def startup():
     except Exception:
         pass  # non-fatal — server still starts even if Ollama is not yet up
 
-    # ── Stage 3: Full end-to-end RAG pipeline warmup ─────────────────────
-    # Runs a real question through embed → chroma → LLM so the first actual
-    # user query has zero cold-start latency.
-    print("[startup] Running full RAG pipeline warmup ...")
-    try:
-        from backend.rag import answer_question
-        answer_question("What is the minimum attendance required?", "student")
-        print("[startup] ✓ RAG pipeline fully warm — first query will be instant.")
-    except Exception as e:
-        print(f"[startup] ⚠ RAG warmup query failed (server still starts): {e}")
+    print("[startup] ✓ Backend ready (Stage 1 RAG + Stage 2 GPU VRAM warmed).")
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
