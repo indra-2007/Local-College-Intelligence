@@ -186,25 +186,30 @@
 .navToggle {
   position: absolute; z-index: 4;
   top: 1.42rem;
-  left: calc(max(0px, (100% - 94rem) / 2) + clamp(1.15rem, 3.5vw, 4rem));
+  left: 1rem;
+}
+.workspace:has([data-mode]) .navToggle {
+  top: .68rem;
 }
 .navBackdrop { display: none; }
 .workspace[data-nav="closed"] { grid-template-columns: 0 minmax(0,1fr); }
 .workspace[data-nav="closed"] .rail { width: 0; min-width: 0; padding: 0; border-right: 0; overflow: hidden; visibility: hidden; }
-.workspace[data-nav="closed"] .pageHead { padding-left: 3.15rem; }
+.workspace[data-nav="closed"] .pageHead { padding-left: 3.4rem; }
 @media (max-width: 800px) {
   .workspace[data-nav="closed"] { grid-template-columns: 100%; }
-  .navToggle {
+  .navToggle,
+  .workspace:has([data-mode]) .navToggle {
     top: .45rem;
-    left: clamp(.95rem, 3vw, 2rem);
+    left: .75rem;
     width: 36px; height: 36px;
   }
-  .workspace[data-nav="closed"] .pageHead { padding-left: 2.85rem; }
+  .workspace[data-nav="closed"] .pageHead { padding-left: 2.95rem; }
   .navBackdrop { display: block; }
 }
 @media (max-width: 550px) {
-  .navToggle { top: .36rem; width: 34px; height: 34px; }
-  .workspace[data-nav="closed"] .pageHead { padding-left: 2.7rem; }
+  .navToggle,
+  .workspace:has([data-mode]) .navToggle { top: .36rem; left: .75rem; width: 34px; height: 34px; }
+  .workspace[data-nav="closed"] .pageHead { padding-left: 2.8rem; }
 }
 
 .railHead { display: grid; justify-items: start; gap: .95rem; }
